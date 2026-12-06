@@ -1,8 +1,180 @@
-Proprietary - All Rights Reserved.
+PULSEMESH PROPRIETARY SOFTWARE LICENSE
+ALL RIGHTS RESERVED
 
-Copyright (c) 2026 Kaigwa Akram (Joes App & Website Developers).
+Copyright (c) 2026 Kaigwa Akram
+JOES APP & WEBSITE DEVELOPERS
 
-This software, its source code, architecture, protocols, and SDK components
-are proprietary and confidential. No part of this repository may be copied,
-modified, distributed, sublicensed, or used in commercial or competing
-products without prior written permission from the rights holder.
+1. OWNERSHIP
+
+Pulsemesh, including this repository and all software and materials made
+available in it (collectively, the "Software"), is proprietary. Except for
+third-party materials identified as such, all right, title, and interest in
+the Software, including applicable copyrights, trade secrets, database
+rights, and other intellectual property rights, are retained by the
+copyright holder or the relevant rights holder.
+
+The Software includes, without limitation:
+- source code, object code, binaries, and build configurations;
+- application modules, libraries, SDKs, APIs, and developer tools;
+- mesh networking logic, discovery mechanisms, transport implementations,
+  packet formats, protocol definitions, and relay mechanisms;
+- voice, media-transfer, caching, security, and synchronization components;
+- architecture, technical documentation, specifications, diagrams, and
+  implementation notes;
+- user interfaces, visual assets, product designs, and branding materials;
+- modifications, updates, extensions, and derivative works owned by the
+  copyright holder.
+
+2. NO GENERAL LICENSE GRANTED
+
+Unless the copyright holder grants you a separate written license, no
+permission is granted to use, reproduce, copy, modify, adapt, translate,
+publish, distribute, sublicense, sell, rent, lease, host, or create
+derivative works from any part of the Software.
+
+Viewing or downloading this repository, receiving a copy of the Software,
+or having access through Git hosting does not transfer ownership and does
+not, by itself, grant any license or other intellectual property rights.
+
+3. PROHIBITED USES
+
+Without prior written authorization, you must not:
+
+a. incorporate the Software or any substantial part of it into another
+   application, product, platform, service, SDK, or commercial offering;
+
+b. redistribute, publish, mirror, sublicense, sell, rent, lease, or provide
+   the Software to third parties;
+
+c. modify, adapt, translate, decompile, or create derivative works from
+   the Software, except to the extent a restriction is prohibited by
+   applicable law;
+
+d. use the Software, its protocols, or its implementation to develop,
+   operate, or support a competing product or service;
+
+e. use the Software or repository materials to train, fine-tune, benchmark,
+   or evaluate a machine-learning model, or to create a dataset, without
+   prior written permission;
+
+f. remove, obscure, or alter copyright, ownership, attribution, or
+   proprietary notices;
+
+g. use JOES APP & WEBSITE DEVELOPERS, PULSEMESH, or related names, logos,
+   marks, or branding in a way that suggests endorsement, affiliation, or
+   authorization without written permission.
+
+Nothing in this section restricts rights that cannot lawfully be restricted
+under applicable law.
+
+4. COMMERCIAL AND ENTERPRISE LICENSING
+
+Commercial use, production deployment, redistribution, integration into
+third-party products, OEM use, white-label use, and access to proprietary
+SDKs or enterprise features require a separate written commercial
+agreement.
+
+A commercial agreement may define, among other things, permitted products,
+users, devices, territories, deployment environments, duration, fees,
+support obligations, service levels, security requirements, and
+redistribution rights. No commercial rights arise merely from discussion,
+payment, repository access, or an informal statement.
+
+To request permission or a commercial license, contact the copyright holder
+through official JOES APP & WEBSITE DEVELOPERS channels.
+
+5. CONTRIBUTIONS
+
+Submitting code, documentation, designs, or other material to this project
+does not automatically transfer ownership of that material to the copyright
+holder. Contributions may be accepted only under a separate written
+contributor agreement or other clearly stated terms approved by the
+copyright holder.
+
+Contributors are responsible for ensuring they have the right to submit
+their contributions and that those contributions do not improperly include
+third-party or confidential material.
+
+6. THIRD-PARTY MATERIALS
+
+The Software may include or depend on third-party software, libraries,
+assets, standards, or services. Such materials remain subject to their own
+copyright notices and license terms. This license does not replace, revoke,
+or extend any third-party license.
+
+Where a third-party component is distributed under a license that grants
+rights to recipients, those rights are governed by that component's
+applicable license and not by this proprietary license. Third-party notices
+and license texts must be reviewed separately.
+
+7. CONFIDENTIALITY
+
+Non-public technical, commercial, security, and product information
+identified as confidential or reasonably understood to be confidential
+must not be disclosed or used outside the purpose for which it was provided,
+subject to applicable law and any separate confidentiality agreement.
+
+The presence of material in a repository does not make information
+confidential where it is already lawfully public, but public availability
+does not grant rights to reuse proprietary code or other protected material.
+
+8. NO WARRANTY
+
+TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, THE SOFTWARE IS PROVIDED
+"AS IS" AND "AS AVAILABLE", WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND,
+WHETHER EXPRESS, IMPLIED, OR STATUTORY, INCLUDING WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE, AND
+NON-INFRINGEMENT.
+
+THE COPYRIGHT HOLDER DOES NOT WARRANT THAT THE SOFTWARE WILL BE
+UNINTERRUPTED, ERROR-FREE, SECURE, COMPATIBLE WITH EVERY DEVICE OR NETWORK,
+OR SUITABLE FOR ANY PARTICULAR DEPLOYMENT.
+
+9. LIMITATION OF LIABILITY
+
+TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, THE COPYRIGHT HOLDER
+AND CONTRIBUTORS SHALL NOT BE LIABLE FOR ANY INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, PUNITIVE, OR CONSEQUENTIAL DAMAGES, OR FOR LOSS OF
+DATA, PROFITS, REVENUE, BUSINESS, GOODWILL, OR SERVICE AVAILABILITY,
+ARISING OUT OF OR RELATED TO THE SOFTWARE or this license, under any
+legal theory, even if advised of the possibility of such damages.
+
+Nothing in this license excludes or limits liability to the extent that
+such exclusion or limitation is prohibited by applicable law.
+
+10. TERMINATION
+
+Any permission expressly granted under a separate written license may be
+suspended or terminated in accordance with that agreement. If you use the
+Software outside the scope of an applicable written permission, you must
+stop the unauthorized use and, where legally required, delete or return
+copies in your possession.
+
+Termination does not affect rights or obligations that accrued before
+termination or provisions that by their nature are intended to survive.
+
+11. NO TRADEMARK LICENSE
+
+No rights to trademarks, service marks, trade names, logos, product names,
+or branding are granted by this license. Any permitted reference to the
+project must be truthful and must not imply sponsorship or endorsement.
+
+12. GENERAL
+
+This license is not a sale of the Software and does not create a partnership,
+joint venture, agency, employment, or other business relationship.
+
+If any provision is held unenforceable, it shall be modified to the minimum
+extent necessary or severed, and the remaining provisions shall continue
+to apply to the extent permitted by law.
+
+No waiver is effective unless made in writing by the copyright holder.
+This license is subject to applicable law. Any separate written agreement
+between you and the copyright holder controls where it expressly addresses
+the same subject matter.
+
+For permissions, commercial licensing, or questions about this license,
+contact the copyright holder through official JOES APP & WEBSITE DEVELOPERS
+channels.
+
+END OF LICENSE
