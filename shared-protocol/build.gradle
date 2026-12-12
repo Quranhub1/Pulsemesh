@@ -1,0 +1,26 @@
+plugins {
+    id 'org.jetbrains.kotlin.jvm'
+}
+
+group = "com.wavelink"
+version = "1.0.0"
+
+repositories {
+    maven { url "https://maven.google.com" }
+    maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }
+}
+
+dependencies {
+    implementation "org.jetbrains.kotlin:kotlin-stdlib"
+}
+
+tasks.named('compileKotlin') {
+    kotlinOptions {
+        jvmTarget = '1.8'
+    }
+}
+
+tasks.named('compileJava') {
+    sourceCompatibility = JavaVersion.VERSION_1_8
+    targetCompatibility = JavaVersion.VERSION_1_8
+}

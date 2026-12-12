@@ -1,0 +1,52 @@
+buildscript {
+    repositories {
+        maven { url "https://maven.google.com" }
+        maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }
+    }
+    dependencies {
+        classpath "com.android.tools.build:gradle:8.8.0"
+        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:2.0.20"
+    }
+}
+
+apply plugin: 'com.android.library'
+apply plugin: 'org.jetbrains.kotlin.android'
+
+android {
+    namespace = "com.wavelink.transport"
+    compileSdk = 34
+
+    defaultConfig {
+        minSdk = 24
+        targetSdk = 34
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    kotlinOptions {
+        jvmTarget = "1.8"
+    }
+
+    sourceSets {
+        main {
+            java.srcDirs = ['src/main/kotlin']
+            res.srcDirs = ['src/main/res']
+            manifest.srcFile 'src/main/AndroidManifest.xml'
+        }
+    }
+}
+
+repositories {
+    maven { url "https://maven.google.com" }
+    maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }
+}
+
+dependencies {
+    implementation project(":shared-protocol")
+    implementation "org.jetbrains.kotlin:kotlin-stdlib"
+    implementation "androidx.core:core-ktx:1.13.1"
+    implementation "androidx.annotation:annotation:1.9.0"
+}

@@ -1,0 +1,21 @@
+buildscript {
+    repositories {
+        maven { url "https://maven.google.com" }
+        maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }
+    }
+    dependencies {
+        classpath "com.android.tools.build:gradle:8.8.0"
+        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:2.0.20"
+    }
+}
+
+allprojects {
+    repositories {
+        maven { url "https://maven.google.com" }
+        maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }
+    }
+}
+
+tasks.register("clean") {
+    delete rootProject.buildDir
+}

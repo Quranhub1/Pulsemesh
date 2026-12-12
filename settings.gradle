@@ -1,0 +1,36 @@
+pluginManagement {
+    repositories {
+        maven { url "https://maven.google.com" }
+        maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    repositories {
+        maven { url "https://maven.google.com" }
+        maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }
+    }
+}
+
+rootProject.name = "pulsemesh"
+
+include ":shared-protocol"
+include ":core-discovery"
+include ":transport-wifi"
+include ":media-transfer"
+include ":relay-cache"
+include ":security-vault"
+include ":voice-engine"
+include ":app-ui"
+include ":app"
+
+project(":shared-protocol").projectDir = file("shared-protocol")
+project(":core-discovery").projectDir = file("android-app/core-discovery")
+project(":transport-wifi").projectDir = file("android-app/transport-wifi")
+project(":media-transfer").projectDir = file("android-app/media-transfer")
+project(":relay-cache").projectDir = file("android-app/relay-cache")
+project(":security-vault").projectDir = file("android-app/security-vault")
+project(":voice-engine").projectDir = file("android-app/voice-engine")
+project(":app-ui").projectDir = file("android-app/app-ui")
+project(":app").projectDir = file("android-app/app")
