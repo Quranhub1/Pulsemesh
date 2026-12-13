@@ -20,6 +20,6 @@ This is an in-memory primitive. The application must:
 
 Do not expose a browser portal on an untrusted network until authentication is enforced by that server.
 
-## Current limitations
+## Transfer integrity\n\nThe media-transfer module includes a streaming SHA-256 helper in `TransferIntegrity`. The current chunked TCP wire protocol does not yet exchange or enforce a digest automatically; the sender/receiver protocol must be versioned before digest negotiation is integrated without breaking compatibility.\n\n## Current limitations
 
 The existing raw TCP media protocol and UDP voice prototype are not authenticated or encrypted. Do not use them for sensitive data on untrusted networks. Production voice should use an authenticated media protocol and a codec/jitter buffer; production file transfer should verify a cryptographic digest before publishing a completed file.
