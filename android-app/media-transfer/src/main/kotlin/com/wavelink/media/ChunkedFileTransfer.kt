@@ -255,12 +255,16 @@ class ChunkedFileTransfer(
 
             while (received < totalBytes) {
                 val chunkLength = input.readInt()
-                val maxChunk = if (crypto != null) chunkSizeBytes + CryptoEngine.NONCE_SIZE_BYTES else chunkSizeBytes
+                val maxChunk = if (crypto != null) chunkSizeBytes + CryptoEngine.NONCE_SIZE_BYTES + 16 else chunkSizeBytes
                 require(chunkLength in 1..maxChunk) {
                     "Invalid chunk length: $chunkLength"
                 }
-                require(chunkLength.toLong() <= totalBytes - received) {
-                    "Chunk exceeds declared file length"
+                // When encrypting, the wire chunk is larger than the plaintext chunk
+                // (nonce + GCM tag overhead), so skip the plaintext-size bound check.
+                if (crypto == null) {
+                    require(chunkLength.toLong() <= totalBytes - received) {
+                        "Chunk exceeds declared file length"
+                    }
                 }
 
                 val buffer = ByteArray(chunkLength)

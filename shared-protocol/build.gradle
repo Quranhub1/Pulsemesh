@@ -12,15 +12,10 @@ repositories {
 
 dependencies {
     implementation "org.jetbrains.kotlin:kotlin-stdlib"
+    testImplementation "junit:junit:4.13.2"
+    testImplementation "org.jetbrains.kotlin:kotlin-test-junit:2.0.20"
 }
 
-tasks.named('compileKotlin') {
-    kotlinOptions {
-        jvmTarget = '1.8'
-    }
-}
-
-tasks.named('compileJava') {
-    sourceCompatibility = JavaVersion.VERSION_1_8
-    targetCompatibility = JavaVersion.VERSION_1_8
+tasks.withType(Test) {
+    useJUnit()
 }

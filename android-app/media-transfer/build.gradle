@@ -36,6 +36,13 @@ android {
             res.srcDirs = ['src/main/res']
             manifest.srcFile 'src/main/AndroidManifest.xml'
         }
+        test {
+            java.srcDirs = ['src/test/kotlin']
+        }
+    }
+
+    testOptions {
+        unitTests.includeAndroidResources = true
     }
 }
 
@@ -50,4 +57,8 @@ dependencies {
     implementation "org.jetbrains.kotlin:kotlin-stdlib"
     implementation "androidx.core:core-ktx:1.13.1"
     implementation "androidx.annotation:annotation:1.9.0"
+
+    testImplementation "junit:junit:4.13.2"
+    testImplementation "org.jetbrains.kotlin:kotlin-test-junit:2.0.20"
+    testImplementation project(":security-vault")
 }
