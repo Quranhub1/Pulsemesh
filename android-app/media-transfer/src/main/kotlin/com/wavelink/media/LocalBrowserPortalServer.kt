@@ -10,6 +10,9 @@ import java.io.OutputStream
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.SocketException
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.ArrayBlockingQueue
@@ -22,7 +25,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 /** Read-only, unauthenticated HTTP portal. Start only on a trusted local network. */
 class LocalBrowserPortalServer(
     private val sharedDir: File,
-    private val port: Int = MeshProtocol.DEFAULT_WEB_PORTAL_PORT
+    private val port: Int = MeshProtocol.DEFAULT_WEB_PORTAL_PORT,
+    /** Random bearer token required on every request. Open the portal with ?token=<accessToken>. */
+    val accessToken: String = generateAccessToken()
 ) : AutoCloseable {
     private val running = AtomicBoolean(false)
     @Volatile private var serverSocket: java.net.ServerSocket? = null
@@ -33,6 +38,7 @@ class LocalBrowserPortalServer(
     fun start() {
         if (running.get()) return
         require(port in 1..65535) { "Port must be between 1 and 65535" }
+        require(accessToken.length >= 32) { "Portal access token must contain at least 32 characters" }
         require(sharedDir.exists() || sharedDir.mkdirs()) { "Could not create shared directory" }
         require(sharedDir.isDirectory) { "Shared path is not a directory" }
         val socket = java.net.ServerSocket()
@@ -125,6 +131,7 @@ class LocalBrowserPortalServer(
                     return
                 }
                 var count = 0
+                var authorization: String? = null
                 while (true) {
                     val line = readHttpLine(input, 8192)
                     if (line == null) {
@@ -132,14 +139,40 @@ class LocalBrowserPortalServer(
                         return
                     }
                     if (line.isEmpty()) break
-                    if (++count > 32 || line.indexOf(':') <= 0) {
+                    val separator = line.indexOf(':')
+                    if (++count > 32 || separator <= 0) {
                         sendText(out, 400, "Bad Request", "Invalid HTTP headers.")
                         return
+                    }
+                    if (line.substring(0, separator).equals("Authorization", ignoreCase = true)) {
+                        authorization = line.substring(separator + 1).trim()
                     }
                 }
                 val target = parts[1]
                 if (!target.startsWith("/") || target.startsWith("//")) {
                     sendText(out, 400, "Bad Request", "Invalid request target.")
+                    return
+                }
+                val query = target.substringAfter('?', "").substringBefore('#')
+                val queryToken = try {
+                    query.split('&').asSequence()
+                        .mapNotNull { pair ->
+                            val key = URLDecoder.decode(pair.substringBefore('='), StandardCharsets.UTF_8.name())
+                            if (key == "token" && pair.contains('=')) {
+                                URLDecoder.decode(pair.substringAfter('='), StandardCharsets.UTF_8.name())
+                            } else null
+                        }
+                        .firstOrNull()
+                } catch (_: IllegalArgumentException) {
+                    sendText(out, 400, "Bad Request", "Invalid URL encoding.")
+                    return
+                }
+                val bearerToken = authorization
+                    ?.takeIf { it.startsWith("Bearer ", ignoreCase = true) }
+                    ?.substringAfter(' ')
+                    ?.trim()
+                if (!tokenMatches(bearerToken ?: queryToken)) {
+                    sendText(out, 401, "Unauthorized", "A valid PulseMesh portal token is required.")
                     return
                 }
                 val decoded = try {
@@ -171,7 +204,7 @@ class LocalBrowserPortalServer(
                 val name = java.net.URLEncoder.encode(file.name, StandardCharsets.UTF_8.name()).replace("+", "%20")
                 val label = escapeHtml(file.name)
                 val size = file.length() / 1024.0
-                append("<li><a href=\"/download/$name\">$label</a> ")
+                append("<li><a href=\"/download/$name?token=$accessToken\">$label</a> ")
                 append("<small>(" + String.format(java.util.Locale.ROOT, "%.1f", size) + " KB)</small></li>")
             }
         }
@@ -262,6 +295,14 @@ class LocalBrowserPortalServer(
         else -> "application/octet-stream"
     }
 
+    private fun tokenMatches(candidate: String?): Boolean {
+        if (candidate.isNullOrBlank() || candidate.length != accessToken.length) return false
+        return MessageDigest.isEqual(
+            accessToken.toByteArray(StandardCharsets.UTF_8),
+            candidate.toByteArray(StandardCharsets.UTF_8)
+        )
+    }
+
     private fun escapeHtml(value: String): String = buildString(value.length) {
         for (ch in value) when (ch) {
             '&' -> append("&amp;")
@@ -271,5 +312,10 @@ class LocalBrowserPortalServer(
             '\'' -> append("&#39;")
             else -> append(ch)
         }
+    }
+
+    companion object {
+        private fun generateAccessToken(): String =
+            Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32).also(SecureRandom()::nextBytes))
     }
 }
