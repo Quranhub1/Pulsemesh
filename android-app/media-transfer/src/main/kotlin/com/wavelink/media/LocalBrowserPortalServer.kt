@@ -22,7 +22,7 @@ import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Read-only HTTP portal protected by a per-instance bearer token. */
+/** Read-only HTTP portal with bearer-token access control; HTTP traffic itself is not encrypted. */
 class LocalBrowserPortalServer(
     private val sharedDir: File,
     private val port: Int = MeshProtocol.DEFAULT_WEB_PORTAL_PORT,
