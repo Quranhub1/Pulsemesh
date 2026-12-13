@@ -8,9 +8,9 @@ See [development documentation](docs/DEVELOPMENT.md) for the module map, build t
 
 ## Current capabilities
 
-- BLE service-data peer discovery and battery-based role recommendations.
+- BLE service-data peer discovery, battery-based role recommendations, and a shared StateFlow peer directory.
 - Wi-Fi Direct control and TCP/UDP transport primitives.
-- Resumable chunked TCP file transfer.
+- Resumable chunked TCP file transfer and streaming SHA-256 verification helpers.
 - Token-protected local browser download portal.
 - Disk-backed TTL/LRU relay cache.
 - Android Keystore AES-GCM envelope encryption and one-time pairing/session primitives.
