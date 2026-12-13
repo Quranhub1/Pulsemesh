@@ -14,26 +14,33 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.ThreadFactory
 import java.util.concurrent.atomic.AtomicInteger
+import com.wavelink.security.CryptoEngine
 
 /**
- * Length-prefixed TCP file transfer with byte-offset resume support.
+ * Length-prefixed TCP file transfer with byte-offset resume support and optional
+ * per-chunk AES-GCM encryption.
  *
- * Wire format:
+ * Wire format (without encryption):
  *  sender -> receiver: filename length (Int), UTF-8 filename, file length (Long)
  *  receiver -> sender: resume offset (Long)
  *  sender -> receiver: repeated chunk length (Int), chunk bytes; zero length ends transfer
  *
+ * Wire format (with encryption via [crypto]):
+ *  Each chunk's payload is encrypted before sending: nonce (12 bytes) || ciphertext.
+ *  The chunk length prefix refers to the encrypted byte count.
+ *
  * Files are written to a ".part" staging file and renamed only after the declared number
  * of bytes has arrived. This avoids exposing incomplete files as completed downloads.
  *
- * This protocol does not authenticate peers or verify file integrity. Use an authenticated
- * transport and a cryptographic digest before treating received files as trusted.
+ * This protocol does not authenticate peers. Use an authenticated transport and a
+ * cryptographic digest before treating received files as trusted.
  */
 class ChunkedFileTransfer(
     private val chunkSizeBytes: Int = DEFAULT_CHUNK_SIZE_BYTES,
     private val maxFileSizeBytes: Long = DEFAULT_MAX_FILE_SIZE_BYTES,
     private val socketTimeoutMs: Int = DEFAULT_SOCKET_TIMEOUT_MS,
-    private val maxConcurrentReceivers: Int = DEFAULT_MAX_CONCURRENT_RECEIVERS
+    private val maxConcurrentReceivers: Int = DEFAULT_MAX_CONCURRENT_RECEIVERS,
+    private val crypto: CryptoEngine? = null
 ) : AutoCloseable {
 
     private val receiverSockets = ConcurrentHashMap<Int, ServerSocket>()
@@ -104,8 +111,10 @@ class ChunkedFileTransfer(
                     if (read <= 0) {
                         throw EOFException("Source file changed or ended before transfer completed")
                     }
-                    out.writeInt(read)
-                    out.write(buffer, 0, read)
+                    val chunkBytes = buffer.copyOfRange(0, read)
+                    val bytesToSend = if (crypto != null) crypto.encrypt(chunkBytes) else chunkBytes
+                    out.writeInt(bytesToSend.size)
+                    out.write(bytesToSend)
                     sent += read
                     onProgress(sent, totalBytes)
                 }
@@ -246,7 +255,8 @@ class ChunkedFileTransfer(
 
             while (received < totalBytes) {
                 val chunkLength = input.readInt()
-                require(chunkLength in 1..chunkSizeBytes) {
+                val maxChunk = if (crypto != null) chunkSizeBytes + CryptoEngine.NONCE_SIZE_BYTES else chunkSizeBytes
+                require(chunkLength in 1..maxChunk) {
                     "Invalid chunk length: $chunkLength"
                 }
                 require(chunkLength.toLong() <= totalBytes - received) {
@@ -255,8 +265,9 @@ class ChunkedFileTransfer(
 
                 val buffer = ByteArray(chunkLength)
                 input.readFully(buffer)
-                raf.write(buffer)
-                received += chunkLength
+                val plaintext = if (crypto != null) crypto.decrypt(buffer) else buffer
+                raf.write(plaintext)
+                received += plaintext.size.toLong()
             }
 
             // Require the explicit terminator after exactly the declared number of bytes.

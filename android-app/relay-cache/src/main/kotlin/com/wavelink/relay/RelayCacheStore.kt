@@ -1,6 +1,7 @@
 package com.wavelink.relay
 
 import com.wavelink.protocol.MeshProtocol
+import com.wavelink.security.CryptoEngine
 import java.io.File
 import java.io.IOException
 import java.util.LinkedHashMap
@@ -21,13 +22,17 @@ data class RelayEntry(
  * Each payload has a small Properties sidecar so entries can be recovered after process
  * restart. Payload and metadata writes use temporary files followed by rename.
  *
+ * When [crypto] is provided, payloads are encrypted with AES-GCM before being written to
+ * disk and decrypted when read back. The plaintext is never persisted in plain form.
+ *
  * This class is synchronized for in-process callers. It is not a multi-process cache:
  * only one process should own a given cacheDir at a time.
  */
 class RelayCacheStore(
     private val cacheDir: File,
     private val maxBytes: Long = MeshProtocol.DEFAULT_RELAY_CACHE_BYTES,
-    private val ttlMillis: Long = MeshProtocol.RELAY_TTL_MILLIS
+    private val ttlMillis: Long = MeshProtocol.RELAY_TTL_MILLIS,
+    private val crypto: CryptoEngine? = null
 ) {
     private val entries = LinkedHashMap<String, RelayEntry>()
 
@@ -61,9 +66,11 @@ class RelayCacheStore(
         val payloadTemp = File(cacheDir, "$id.bin.tmp")
         val metadataTemp = File(cacheDir, "$id.meta.tmp")
 
+        // Encrypt before writing to disk when crypto is configured.
+        val bytesToStore = if (crypto != null) crypto.encrypt(payload) else payload
+
         return try {
-            // Write new content before replacing the previous entry.
-            payloadTemp.writeBytes(payload)
+            payloadTemp.writeBytes(bytesToStore)
             if (!payloadTemp.renameTo(payloadFile)) {
                 throw IOException("Could not finalize relay payload")
             }
@@ -83,7 +90,6 @@ class RelayCacheStore(
         } catch (_: Exception) {
             payloadTemp.delete()
             metadataTemp.delete()
-            // Do not leave an unindexed payload if metadata persistence failed.
             if (!entries.containsKey(id)) payloadFile.delete()
             false
         }
@@ -92,6 +98,8 @@ class RelayCacheStore(
     /**
      * Returns payloads addressed to [targetShortId]. A target ID of zero is a broadcast
      * entry. Access time is updated for LRU eviction and persisted to the sidecar.
+     *
+     * When crypto is configured, payloads are decrypted before being returned.
      */
     @Synchronized
     fun getForTarget(
@@ -112,7 +120,8 @@ class RelayCacheStore(
             }
 
             try {
-                val bytes = entry.file.readBytes()
+                val encrypted = entry.file.readBytes()
+                val bytes = if (crypto != null) crypto.decrypt(encrypted) else encrypted
                 val updated = entry.copy(lastAccessedMs = nowMs)
                 entries[entry.id] = updated
                 persistMetadata(updated)
