@@ -62,7 +62,8 @@ class BlePeerScanner(
     private val scanner: BluetoothLeScanner,
     private val serviceUuid: UUID = DEFAULT_SERVICE_UUID,
     private val onPeerDetected: (DiscoveredPeer) -> Unit,
-    private val onScanError: (Int) -> Unit = {}
+    private val onScanError: (Int) -> Unit = {},
+    private val peerDirectory: PeerDirectory? = null
 ) {
     @Volatile
     private var isScanning = false
@@ -86,16 +87,16 @@ class BlePeerScanner(
             val battery = payload[6].toInt() and 0xFF
             if (battery !in 0..100) return
 
-            onPeerDetected(
-                DiscoveredPeer(
-                    peerShortId = shortId,
-                    deviceAddress = result.device.address,
-                    rssi = result.rssi,
-                    capabilities = capabilities,
-                    batteryPercent = battery,
-                    lastSeenEpochMs = System.currentTimeMillis()
-                )
+            val peer = DiscoveredPeer(
+                peerShortId = shortId,
+                deviceAddress = result.device.address,
+                rssi = result.rssi,
+                capabilities = capabilities,
+                batteryPercent = battery,
+                lastSeenEpochMs = System.currentTimeMillis()
             )
+            peerDirectory?.observeBle(peer)
+            onPeerDetected(peer)
         }
 
         override fun onScanFailed(errorCode: Int) {
