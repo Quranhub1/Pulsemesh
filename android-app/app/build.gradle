@@ -6,11 +6,13 @@ buildscript {
     dependencies {
         classpath "com.android.tools.build:gradle:8.8.0"
         classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:2.0.20"
+        classpath "androidx.navigation:navigation-safe-args-gradle-plugin:2.7.7"
     }
 }
 
 apply plugin: 'com.android.application'
 apply plugin: 'org.jetbrains.kotlin.android'
+apply plugin: 'kotlin-kapt'
 
 android {
     namespace = "com.wavelink.app"
@@ -22,6 +24,11 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "1.0.0"
+        javaCompileOptions {
+            annotationProcessorOptions {
+                arguments += ["room.schemaLocation": "$projectDir/schemas".toString()]
+            }
+        }
     }
 
     compileOptions {
@@ -58,8 +65,14 @@ dependencies {
     implementation project(":shared-protocol")
 
     implementation "org.jetbrains.kotlin:kotlin-stdlib"
+    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1"
+    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.1"
     implementation "androidx.core:core-ktx:1.13.1"
     implementation "androidx.annotation:annotation:1.9.0"
     implementation "androidx.appcompat:appcompat:1.7.0"
-    implementation "androidx.activity:activity:1.9.0"
+    implementation "org.jmdns:jmdns:3.5.9"
+
+    implementation "androidx.room:room-runtime:2.6.1"
+    implementation "androidx.room:room-ktx:2.6.1"
+    kapt "androidx.room:room-compiler:2.6.1"
 }

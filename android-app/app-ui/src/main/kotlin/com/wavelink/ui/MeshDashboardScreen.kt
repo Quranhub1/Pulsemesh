@@ -8,12 +8,11 @@ import com.wavelink.discovery.DiscoveredPeer
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * Holds dashboard state and builds the peer/relay UI.
+ * View-based dashboard presenter for Pulsemesh.
  *
- * The presenter is UI-agnostic: it owns the data model and exposes [buildView],
- * which inflates an Android [LinearLayout]. The activity owns the lifecycle and
- * wires user actions to the [PulsemeshNode] via [setOnStartCall] and
- * [setOnSendMedia].
+ * Holds dashboard state and builds the peer/relay UI as a [LinearLayout].
+ * Observes peer list and relay cache size; user actions route through
+ * [onStartCall] and [onSendMedia].
  */
 class MeshDashboardPresenter(private val context: Context) {
 

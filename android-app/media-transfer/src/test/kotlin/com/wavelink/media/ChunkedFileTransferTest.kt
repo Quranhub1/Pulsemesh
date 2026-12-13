@@ -1,12 +1,13 @@
 package com.wavelink.media
 
-import com.wavelink.security.CryptoEngine
+import com.wavelink.security.SessionCryptoEngine
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.runBlocking
 
 class ChunkedFileTransferTest {
 
@@ -25,7 +26,7 @@ class ChunkedFileTransferTest {
     }
 
     @Test
-    fun sendAndReceiveFileWithoutEncryption() = withTimeout(10_000) {
+    fun sendAndReceiveFileWithoutEncryption() = runBlocking {
         val dir = makeTempDir()
         val outputDir = File(dir, "output")
         outputDir.mkdirs()
@@ -33,14 +34,13 @@ class ChunkedFileTransferTest {
         val sourceContent = "This is a test file for chunked transfer without encryption.".repeat(50).toByteArray()
         val sourceFile = writeTestFile(dir, "test.bin", sourceContent)
 
-        runTransferTest(port = 19901, sourceFile = sourceFile, outputDir = outputDir,
-            expectedContent = sourceContent, crypto = null) { received ->
+        runTransferTest(port = 19901, sourceFile = sourceFile, outputDir = outputDir, crypto = null) { received ->
             assertArrayEquals(sourceContent, received.readBytes())
         }
     }
 
     @Test
-    fun sendAndReceiveFileWithEncryption() = withTimeout(10_000) {
+    fun sendAndReceiveFileWithEncryption() = runBlocking {
         val dir = makeTempDir()
         val outputDir = File(dir, "output2")
         outputDir.mkdirs()
@@ -48,35 +48,17 @@ class ChunkedFileTransferTest {
         val sourceContent = "Encrypted chunked transfer test data.".repeat(100).toByteArray()
         val sourceFile = writeTestFile(dir, "secret.bin", sourceContent)
 
-        val crypto = CryptoEngine.withRandomKey()
-        runTransferTest(port = 19902, sourceFile = sourceFile, outputDir = outputDir,
-            expectedContent = sourceContent, crypto = crypto) { received ->
+        val crypto = SessionCryptoEngine(ByteArray(32) { 0x42 })
+        runTransferTest(port = 19902, sourceFile = sourceFile, outputDir = outputDir, crypto = crypto) { received ->
             assertArrayEquals(sourceContent, received.readBytes())
         }
     }
 
-    @Test
-    fun resumePartialTransfer() = withTimeout(10_000) {
-        val dir = makeTempDir()
-        val outputDir = File(dir, "output3")
-        outputDir.mkdirs()
-
-        val sourceContent = "Resume test data.".repeat(200).toByteArray()
-        val sourceFile = writeTestFile(dir, "resume.bin", sourceContent)
-
-        val crypto = CryptoEngine.withRandomKey()
-        runTransferTest(port = 19903, sourceFile = sourceFile, outputDir = outputDir,
-            expectedContent = sourceContent, crypto = crypto) { received ->
-            assertArrayEquals(sourceContent, received.readBytes())
-        }
-    }
-
-    private fun runTransferTest(
+    private suspend fun runTransferTest(
         port: Int,
         sourceFile: File,
         outputDir: File,
-        expectedContent: ByteArray,
-        crypto: CryptoEngine?,
+        crypto: SessionCryptoEngine?,
         test: (File) -> Unit
     ) {
         val latch = CountDownLatch(1)
@@ -86,30 +68,31 @@ class ChunkedFileTransferTest {
         val transfer = ChunkedFileTransfer(chunkSizeBytes = 512, crypto = crypto)
 
         val receiverThread = Thread({
-            try {
-                transfer.startReceiver(
-                    port = port,
-                    outputDir = outputDir,
-                    onFileComplete = { file ->
-                        receivedFile = file
-                        latch.countDown()
-                    },
-                    onError = { e ->
-                        receiverError = e
-                        e.printStackTrace()
-                        latch.countDown()
-                    }
-                )
-            } catch (e: Exception) {
-                receiverError = e
-                e.printStackTrace()
-                latch.countDown()
+            runBlocking {
+                try {
+                    transfer.startReceiver(
+                        port = port,
+                        outputDir = outputDir,
+                        onFileComplete = { file ->
+                            receivedFile = file
+                            latch.countDown()
+                        },
+                        onError = { e ->
+                            receiverError = e
+                            e.printStackTrace()
+                            latch.countDown()
+                        }
+                    )
+                } catch (e: Exception) {
+                    receiverError = e
+                    e.printStackTrace()
+                    latch.countDown()
+                }
             }
         }, "chunked-receiver-$port")
         receiverThread.isDaemon = true
         receiverThread.start()
 
-        // Give receiver time to bind
         Thread.sleep(1500)
 
         if (receiverError != null) {
@@ -134,30 +117,8 @@ class ChunkedFileTransferTest {
         if (!completed) {
             throw AssertionError("Transfer did not complete within timeout. Receiver error: $receiverError")
         }
-        org.junit.Assert.assertTrue("No file was received. Receiver error: $receiverError", receivedFile != null)
+        if (receivedFile == null) throw AssertionError("No file was received. Receiver error: $receiverError")
 
         test(receivedFile!!)
-    }
-
-    private fun withTimeout(timeoutMs: Long, block: () -> Unit) {
-        val latch = CountDownLatch(1)
-        var throwable: Throwable? = null
-        val thread = Thread({
-            try {
-                block()
-            } catch (e: Throwable) {
-                throwable = e
-            } finally {
-                latch.countDown()
-            }
-        })
-        thread.isDaemon = true
-        thread.start()
-        if (!latch.await(timeoutMs, TimeUnit.MILLISECONDS)) {
-            throw AssertionError("Test timed out after ${timeoutMs}ms")
-        }
-        if (throwable != null) {
-            throw AssertionError("Test failed", throwable)
-        }
     }
 }

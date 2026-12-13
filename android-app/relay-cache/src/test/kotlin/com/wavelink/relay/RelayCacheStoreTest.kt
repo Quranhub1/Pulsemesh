@@ -1,7 +1,7 @@
 package com.wavelink.relay
 
 import com.wavelink.protocol.MeshProtocol
-import com.wavelink.security.CryptoEngine
+import com.wavelink.security.SessionCryptoEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -111,7 +111,7 @@ class RelayCacheStoreTest {
     @Test
     fun encryptedStoreRoundtrip() {
         val dir = tempDir()
-        val crypto = CryptoEngine.withRandomKey()
+        val crypto = SessionCryptoEngine(ByteArray(32) { 0x42 })
         val store = RelayCacheStore(dir, crypto = crypto)
         val payload = "encrypted payload".toByteArray()
 

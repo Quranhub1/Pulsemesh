@@ -1,46 +1,47 @@
 package com.wavelink.media
 
+import com.wavelink.protocol.MeshProtocol
+import com.wavelink.security.SessionCryptoEngine
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.EOFException
 import java.io.File
+import java.io.IOException
 import java.io.RandomAccessFile
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.ThreadFactory
 import java.util.concurrent.atomic.AtomicInteger
-import com.wavelink.security.CryptoEngine
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okio.buffer
+import okio.source
 
 /**
  * Length-prefixed TCP file transfer with byte-offset resume support and optional
- * per-chunk AES-GCM encryption.
+ * per-chunk AES-GCM encryption plus SHA-256 integrity verification.
  *
- * Wire format (without encryption):
- *  sender -> receiver: filename length (Int), UTF-8 filename, file length (Long)
+ * Wire format:
+ *  sender -> receiver: filename length (Int), UTF-8 filename, file length (Long),
+ *                       SHA-256 hash (32 bytes)
  *  receiver -> sender: resume offset (Long)
- *  sender -> receiver: repeated chunk length (Int), chunk bytes; zero length ends transfer
- *
- * Wire format (with encryption via [crypto]):
- *  Each chunk's payload is encrypted before sending: nonce (12 bytes) || ciphertext.
- *  The chunk length prefix refers to the encrypted byte count.
+ *  sender -> receiver: repeated chunk length (Int), encrypted chunk bytes; zero length ends transfer
  *
  * Files are written to a ".part" staging file and renamed only after the declared number
- * of bytes has arrived. This avoids exposing incomplete files as completed downloads.
- *
- * This protocol does not authenticate peers. Use an authenticated transport and a
- * cryptographic digest before treating received files as trusted.
+ * of bytes has arrived. SHA-256 is verified before [onFileComplete] fires.
  */
 class ChunkedFileTransfer(
     private val chunkSizeBytes: Int = DEFAULT_CHUNK_SIZE_BYTES,
     private val maxFileSizeBytes: Long = DEFAULT_MAX_FILE_SIZE_BYTES,
     private val socketTimeoutMs: Int = DEFAULT_SOCKET_TIMEOUT_MS,
     private val maxConcurrentReceivers: Int = DEFAULT_MAX_CONCURRENT_RECEIVERS,
-    private val crypto: CryptoEngine? = null
+    private val crypto: SessionCryptoEngine? = null
 ) : AutoCloseable {
 
     private val receiverSockets = ConcurrentHashMap<Int, ServerSocket>()
@@ -56,15 +57,14 @@ class ChunkedFileTransfer(
     }
 
     /**
-     * Sends [file] to a receiver. The receiver's reported offset is used to resume a
-     * previous partial transfer.
+     * Sends [file] to a receiver. Suspends on Dispatchers.Default for socket I/O.
      */
-    fun sendFile(
+    suspend fun sendFile(
         host: String,
         port: Int,
         file: File,
         onProgress: (bytesSent: Long, totalBytes: Long) -> Unit = { _, _ -> }
-    ) {
+    ) = withContext(Dispatchers.Default) {
         require(host.isNotBlank()) { "Host must not be blank" }
         require(port in 1..65535) { "Port must be between 1 and 65535" }
         require(file.exists() && file.isFile && file.canRead()) {
@@ -81,6 +81,9 @@ class ChunkedFileTransfer(
             "Filename is too long"
         }
 
+        // SHA-256 of the file for integrity verification
+        val sha256 = file.source().buffer().use { it.readByteString().sha256().toByteArray() }
+
         Socket().use { socket ->
             socket.connect(InetSocketAddress(host, port), socketTimeoutMs)
             socket.soTimeout = socketTimeoutMs
@@ -92,6 +95,7 @@ class ChunkedFileTransfer(
             out.writeInt(nameBytes.size)
             out.write(nameBytes)
             out.writeLong(totalBytes)
+            out.write(sha256) // 32-byte SHA-256
             out.flush()
 
             val startOffset = input.readLong()
@@ -106,7 +110,7 @@ class ChunkedFileTransfer(
                 val buffer = ByteArray(chunkSizeBytes)
 
                 while (sent < totalBytes) {
-                    val requested = minOf(chunkSizeBytes.toLong(), totalBytes - sent).toInt()
+                    val requested = Math.min(chunkSizeBytes.toLong(), totalBytes - sent).toInt()
                     val read = raf.read(buffer, 0, requested)
                     if (read <= 0) {
                         throw EOFException("Source file changed or ended before transfer completed")
@@ -126,16 +130,14 @@ class ChunkedFileTransfer(
     }
 
     /**
-     * Starts a TCP receiver. Call [stopReceiver] with the same port to stop the accept loop.
-     * The returned thread is the accept-loop thread; individual client transfers run on a
-     * bounded worker pool.
+     * Starts a TCP receiver. Suspends on Dispatchers.Default.
      */
-    fun startReceiver(
+    suspend fun startReceiver(
         port: Int,
         outputDir: File,
         onFileComplete: (File) -> Unit,
         onError: (Exception) -> Unit = {}
-    ): Thread {
+    ): Unit = withContext(Dispatchers.Default) {
         require(port in 1..65535) { "Port must be between 1 and 65535" }
         require(outputDir.exists() || outputDir.mkdirs()) {
             "Could not create output directory: ${outputDir.absolutePath}"
@@ -145,59 +147,45 @@ class ChunkedFileTransfer(
         }
 
         val workers = Executors.newFixedThreadPool(maxConcurrentReceivers, ThreadFactory { task ->
-            Thread(task, "pulsemesh-file-worker-${workerCounter.incrementAndGet()}").apply {
-                isDaemon = true
-            }
+            Thread(task, "pulsemesh-file-worker-${workerCounter.incrementAndGet()}").apply { isDaemon = true }
         })
 
         val server = ServerSocket()
         server.reuseAddress = false
         server.bind(InetSocketAddress(port))
-        check(receiverSockets.putIfAbsent(port, server) == null) {
+        require(receiverSockets.putIfAbsent(port, server) == null) {
             server.close()
             workers.shutdownNow()
             "A receiver is already running on port $port"
         }
 
-        return Thread({
-            try {
-                while (!Thread.currentThread().isInterrupted && !server.isClosed) {
-                    val client = try {
-                        server.accept()
-                    } catch (error: SocketException) {
-                        if (!server.isClosed) onError(error)
-                        break
-                    }
+        try {
+            while (!Thread.currentThread().isInterrupted && !server.isClosed) {
+                val client = try {
+                    server.accept()
+                } catch (error: SocketException) {
+                    if (!server.isClosed) onError(error)
+                    break
+                }
 
-                    try {
-                        workers.execute {
-                            client.use { socket ->
-                                try {
-                                    handleClient(socket, outputDir, onFileComplete)
-                                } catch (error: Exception) {
-                                    onError(error)
-                                }
-                            }
+                launch {
+                    client.use { socket ->
+                        try {
+                            handleClient(socket, outputDir, onFileComplete)
+                        } catch (error: Exception) {
+                            onError(error)
                         }
-                    } catch (error: Exception) {
-                        runCatching { client.close() }
-                        if (!server.isClosed) onError(error)
                     }
                 }
-            } catch (error: Exception) {
-                if (!server.isClosed) onError(error)
-            } finally {
-                receiverSockets.remove(port, server)
-                runCatching { server.close() }
-                workers.shutdownNow()
             }
-        }, "pulsemesh-file-receiver-$port").apply {
-            isDaemon = true
-            start()
+        } finally {
+            receiverSockets.remove(port, server)
+            try { server.close() } catch (_: Exception) {}
+            workers.shutdownNow()
         }
     }
 
-    /** Closes the listening socket and stops accepting new transfers on [port]. */
+    /** Stops accepting new transfers on [port]. */
     fun stopReceiver(port: Int) {
         receiverSockets.remove(port)?.let { runCatching { it.close() } }
     }
@@ -231,12 +219,13 @@ class ChunkedFileTransfer(
             "Invalid or oversized transfer length: $totalBytes"
         }
 
+        val expectedSha256 = input.readNBytes(32) // 32-byte SHA-256 hash
+
         val targetFile = File(outputDir, suppliedName).canonicalFile
         require(targetFile.parentFile == outputDir.canonicalFile) {
             "Target file resolves outside the output directory"
         }
 
-        // Staging is kept separate from the final file. A same-name partial file can resume.
         val partialFile = File(outputDir, "$suppliedName.part").canonicalFile
         require(partialFile.parentFile == outputDir.canonicalFile) {
             "Partial file resolves outside the output directory"
@@ -248,6 +237,8 @@ class ChunkedFileTransfer(
         out.writeLong(resumeOffset)
         out.flush()
 
+        val sha256 = java.security.MessageDigest.getInstance("SHA-256")
+
         RandomAccessFile(partialFile, "rw").use { raf ->
             raf.setLength(resumeOffset)
             raf.seek(resumeOffset)
@@ -255,12 +246,11 @@ class ChunkedFileTransfer(
 
             while (received < totalBytes) {
                 val chunkLength = input.readInt()
-                val maxChunk = if (crypto != null) chunkSizeBytes + CryptoEngine.NONCE_SIZE_BYTES + 16 else chunkSizeBytes
-                require(chunkLength in 1..maxChunk) {
-                    "Invalid chunk length: $chunkLength"
-                }
+                val maxChunk = if (crypto != null) chunkSizeBytes + SessionCryptoEngine.NONCE_SIZE_BYTES + 16 else chunkSizeBytes
+                require(chunkLength in 1..maxChunk) { "Invalid chunk length: $chunkLength" }
                 // When encrypting, the wire chunk is larger than the plaintext chunk
                 // (nonce + GCM tag overhead), so skip the plaintext-size bound check.
+                // Integrity is verified by SHA-256 after the transfer completes.
                 if (crypto == null) {
                     require(chunkLength.toLong() <= totalBytes - received) {
                         "Chunk exceeds declared file length"
@@ -271,12 +261,20 @@ class ChunkedFileTransfer(
                 input.readFully(buffer)
                 val plaintext = if (crypto != null) crypto.decrypt(buffer) else buffer
                 raf.write(plaintext)
+                sha256.update(plaintext)
                 received += plaintext.size.toLong()
             }
 
             // Require the explicit terminator after exactly the declared number of bytes.
             require(input.readInt() == 0) { "Missing transfer terminator" }
             raf.fd.sync()
+        }
+
+        // Verify SHA-256
+        val actualSha256 = sha256.digest()
+        if (!actualSha256.contentEquals(expectedSha256)) {
+            partialFile.delete()
+            throw IOException("SHA-256 integrity check failed: file may be corrupted or tampered")
         }
 
         if (targetFile.exists()) {
@@ -290,6 +288,11 @@ class ChunkedFileTransfer(
 
     override fun close() {
         receiverSockets.keys.toList().forEach(::stopReceiver)
+    }
+
+    private fun launch(block: () -> Unit) {
+        // Simple launcher for background thread (used by startReceiver)
+        Thread(block).apply { isDaemon = true; start() }
     }
 
     companion object {

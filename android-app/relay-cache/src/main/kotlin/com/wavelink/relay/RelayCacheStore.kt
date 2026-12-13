@@ -1,7 +1,7 @@
 package com.wavelink.relay
 
 import com.wavelink.protocol.MeshProtocol
-import com.wavelink.security.CryptoEngine
+import com.wavelink.security.SessionCryptoEngine
 import java.io.File
 import java.io.IOException
 import java.util.LinkedHashMap
@@ -32,7 +32,7 @@ class RelayCacheStore(
     private val cacheDir: File,
     private val maxBytes: Long = MeshProtocol.DEFAULT_RELAY_CACHE_BYTES,
     private val ttlMillis: Long = MeshProtocol.RELAY_TTL_MILLIS,
-    private val crypto: CryptoEngine? = null
+    private val crypto: SessionCryptoEngine? = null
 ) {
     private val entries = LinkedHashMap<String, RelayEntry>()
 

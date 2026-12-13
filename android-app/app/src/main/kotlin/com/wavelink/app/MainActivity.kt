@@ -7,25 +7,30 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.widget.LinearLayout
-import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import com.wavelink.app.mesh.ConnectionStatus
 import com.wavelink.app.mesh.PulsemeshNode
+import com.wavelink.app.settings.DataStoreSettings
 import com.wavelink.discovery.DiscoveredPeer
+import com.wavelink.relay.db.PulsemeshDatabase
 import com.wavelink.ui.MeshDashboardPresenter
+import kotlinx.coroutines.launch
 import java.io.File
-import java.util.Locale
 
-class MainActivity : AppCompatActivity(), PulsemeshNode.NodeListener {
+class MainActivity : AppCompatActivity() {
 
     private lateinit var node: PulsemeshNode
     private lateinit var presenter: MeshDashboardPresenter
-    private var dashboardRefresh: (() -> Unit)? = null
+    private lateinit var dashboardView: LinearLayout
+    private val settings = DataStoreSettings(this)
 
-    // Permissions required for offline mesh operation.
-    private val REQUIRED_PERMISSIONS = arrayOf(
+    private val REQUEST_PERMISSIONS = 1001
+
+    private val requiredPermissions = arrayOf(
         Manifest.permission.BLUETOOTH_SCAN,
         Manifest.permission.BLUETOOTH_CONNECT,
         Manifest.permission.ACCESS_FINE_LOCATION,
@@ -35,45 +40,40 @@ class MainActivity : AppCompatActivity(), PulsemeshNode.NodeListener {
         Manifest.permission.READ_MEDIA_AUDIO
     )
 
-    private val REQUEST_CODE_PERMISSIONS = 1001
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        val database = PulsemeshDatabase.getDatabase(applicationContext)
+        node = PulsemeshNode(context = applicationContext, database = database)
+
         presenter = MeshDashboardPresenter(this)
         presenter.setOnStartCall { peer ->
-            node.startCall(peer)
+            lifecycleScope.launch { node.startCall(peer) }
         }
         presenter.setOnSendMedia { peer ->
-            pickFileToSend(peer)
+            pendingSendPeer = peer
+            pickFileToSend()
         }
 
-        val view = presenter.buildView()
-        dashboardRefresh = presenter::refresh
-        setContentView(view)
+        dashboardView = presenter.buildView()
+        setContentView(dashboardView)
 
-        node = PulsemeshNode(context = applicationContext, listener = this)
+        // Observe node state and refresh UI
+        lifecycleScope.launch {
+            node.peers.collect {
+                presenter.setRelayCacheMb(node.relayCacheMb.value)
+                presenter.refresh()
+            }
+        }
 
+        // Start node when permissions granted
         if (allPermissionsGranted()) {
-            node.start()
+            lifecycleScope.launchWhenStarted {
+                node.start()
+            }
         } else {
-            ActivityCompat.requestPermissions(this, REQUIRED_PERMISSIONS, REQUEST_CODE_PERMISSIONS)
+            ActivityCompat.requestPermissions(this, requiredPermissions, REQUEST_PERMISSIONS)
         }
-    }
-
-    override fun onStart() {
-        super.onStart()
-        // Refresh dashboard in case state changed while paused.
-        dashboardRefresh?.invoke()
-    }
-
-    override fun onStop() {
-        super.onStop()
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        node.stop()
     }
 
     override fun onRequestPermissionsResult(
@@ -82,110 +82,47 @@ class MainActivity : AppCompatActivity(), PulsemeshNode.NodeListener {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQUEST_CODE_PERMISSIONS) {
-            if (allPermissionsGranted()) {
+        if (requestCode == REQUEST_PERMISSIONS && allPermissionsGranted()) {
+            lifecycleScope.launchWhenStarted {
                 node.start()
-            } else {
-                Toast.makeText(
-                    this,
-                    "Pulsemesh requires location, Bluetooth, audio, and storage permissions to operate offline.",
-                    Toast.LENGTH_LONG
-                ).show()
             }
+        } else {
+            Toast.makeText(
+                this,
+                "Pulsemesh needs Bluetooth, location, audio, and storage permissions to operate offline.",
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
 
-    // PulsemeshNode.NodeListener
-
-    override fun onNodeStarted() {
-        runOnUiThread {
-            dashboardRefresh?.invoke()
-        }
+    override fun onDestroy() {
+        super.onDestroy()
+        lifecycleScope.launch { node.stop() }
     }
 
-    override fun onNodeStopped() {
-        // No UI action needed.
-    }
-
-    override fun onPeerDiscovered(peer: DiscoveredPeer) {
-        runOnUiThread {
-            presenter.onPeerDiscovered(peer)
-            dashboardRefresh?.invoke()
-        }
-    }
-
-    override fun onError(message: String) {
-        runOnUiThread {
-            Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-        }
-    }
-
-    override fun onVoiceCallStarted(peer: DiscoveredPeer) {
-        runOnUiThread {
-            Toast.makeText(this, "Voice call started with #${peer.peerShortId.toString(16).uppercase()}", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    override fun onVoiceCallStopped() {
-        runOnUiThread {
-            Toast.makeText(this, "Voice call stopped", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    override fun onFileReceived(file: File) {
-        runOnUiThread {
-            Toast.makeText(this, "File received: ${file.name}", Toast.LENGTH_LONG).show()
-        }
-    }
-
-    override fun onFileSent(peer: DiscoveredPeer, file: File) {
-        runOnUiThread {
-            Toast.makeText(this, "Sent ${file.name} to #${peer.peerShortId.toString(16).uppercase()}", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    override fun onFileProgress(peerShortId: Int, sent: Long, total: Long) {
-        // Progress updates are frequent; skip UI toast, could update a progress bar.
-    }
-
-    override fun onRelayEnvelopeReceived(fromShortId: Int, size: Int) {
-        runOnUiThread {
-            presenter.setRelayCacheMb(node.getRelayCacheMb())
-            dashboardRefresh?.invoke()
-        }
-    }
-
-    private fun allPermissionsGranted(): Boolean {
-        return REQUIRED_PERMISSIONS.all {
+    private fun allPermissionsGranted(): Boolean =
+        requiredPermissions.all {
             ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
         }
-    }
 
-    private fun pickFileToSend(peer: DiscoveredPeer) {
-        // Open a document picker so the user can choose a file to share.
+    private var pendingSendPeer: DiscoveredPeer? = null
+
+    private fun pickFileToSend() {
         val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
             type = "*/*"
             addCategory(Intent.CATEGORY_OPENABLE)
         }
-        startActivityForResult(Intent.createChooser(intent, "Choose file to send"), REQUEST_CODE_PICK_FILE)
-        // Store the peer so we can send after selection.
-        pendingSendPeer = peer
+        startActivityForResult(Intent.createChooser(intent, "Choose file to send"), 1002)
     }
 
-    private var pendingSendPeer: DiscoveredPeer? = null
-
-    private companion object {
-        private const val REQUEST_CODE_PICK_FILE = 1002
-    }
-
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQUEST_CODE_PICK_FILE && resultCode == Activity.RESULT_OK) {
+        if (requestCode == 1002 && resultCode == Activity.RESULT_OK) {
             data?.data?.let { uri ->
                 val file = uriToFile(uri)
                 if (file != null) {
                     pendingSendPeer?.let { peer ->
-                        node.sendFile(peer, file)
+                        lifecycleScope.launch { node.sendFile(peer, file) }
                     }
                 }
             }

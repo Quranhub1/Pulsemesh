@@ -5,13 +5,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import javax.crypto.AEADBadTagException
 
 class CryptoEngineTest {
 
     @Test
     fun encryptDecryptRoundtrip() {
-        val crypto = CryptoEngine.withRandomKey()
+        val key = ByteArray(32) { 0x42 }
+        val crypto = SessionCryptoEngine(key)
         val plaintext = "Hello, offline mesh world!".toByteArray()
 
         val ciphertext = crypto.encrypt(plaintext)
@@ -22,7 +22,8 @@ class CryptoEngineTest {
 
     @Test
     fun encryptProducesDifferentCiphertextEachTime() {
-        val crypto = CryptoEngine.withRandomKey()
+        val key = ByteArray(32) { 0x42 }
+        val crypto = SessionCryptoEngine(key)
         val plaintext = "deterministic plaintext".toByteArray()
 
         val ciphertext1 = crypto.encrypt(plaintext)
@@ -33,31 +34,32 @@ class CryptoEngineTest {
 
     @Test
     fun ciphertextIncludesNoncePrefix() {
-        val crypto = CryptoEngine.withRandomKey()
+        val key = ByteArray(32) { 0x42 }
+        val crypto = SessionCryptoEngine(key)
         val plaintext = "test".toByteArray()
 
         val ciphertext = crypto.encrypt(plaintext)
 
-        assertEquals(12, CryptoEngine.NONCE_SIZE_BYTES)
-        assertTrue(ciphertext.size > CryptoEngine.NONCE_SIZE_BYTES)
+        assertEquals(12, SessionCryptoEngine.NONCE_SIZE_BYTES)
+        assertTrue(ciphertext.size > SessionCryptoEngine.NONCE_SIZE_BYTES)
     }
 
     @Test
     fun tamperedCiphertextThrows() {
-        val crypto = CryptoEngine.withRandomKey()
+        val key = ByteArray(32) { 0x42 }
+        val crypto = SessionCryptoEngine(key)
         val plaintext = "tamper me".toByteArray()
 
         val ciphertext = crypto.encrypt(plaintext).toMutableList()
-        // Flip a bit in the ciphertext portion (after the nonce)
-        val idx = CryptoEngine.NONCE_SIZE_BYTES
+        val idx = SessionCryptoEngine.NONCE_SIZE_BYTES
         ciphertext[idx] = ((ciphertext[idx].toInt() xor 0xFF) and 0xFF).toByte()
-        val tampered = ciphertext.toTypedArray() // Array<Byte>
+        val tampered = ciphertext.toTypedArray()
         val tamperedBytes = ByteArray(tampered.size) { tampered[it] }
 
         var threw = false
         try {
             crypto.decrypt(tamperedBytes)
-        } catch (_: AEADBadTagException) {
+        } catch (_: javax.crypto.AEADBadTagException) {
             threw = true
         }
         assertTrue(threw)
@@ -65,8 +67,8 @@ class CryptoEngineTest {
 
     @Test
     fun wrongKeyFailsDecryption() {
-        val crypto1 = CryptoEngine.withRandomKey()
-        val crypto2 = CryptoEngine.withRandomKey()
+        val crypto1 = SessionCryptoEngine(ByteArray(32) { 0x42 })
+        val crypto2 = SessionCryptoEngine(ByteArray(32) { 0x43 })
         val plaintext = "wrong key test".toByteArray()
 
         val ciphertext = crypto1.encrypt(plaintext)
@@ -82,7 +84,8 @@ class CryptoEngineTest {
 
     @Test
     fun emptyPlaintextEncrypts() {
-        val crypto = CryptoEngine.withRandomKey()
+        val key = ByteArray(32) { 0x42 }
+        val crypto = SessionCryptoEngine(key)
         val ciphertext = crypto.encrypt(ByteArray(0))
         val decrypted = crypto.decrypt(ciphertext)
 
