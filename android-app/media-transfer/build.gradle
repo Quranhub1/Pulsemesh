@@ -47,6 +47,7 @@ repositories {
 dependencies {
     implementation project(":shared-protocol")
     implementation project(":security-vault")
+    implementation project(":core-discovery")
     implementation "org.jetbrains.kotlin:kotlin-stdlib"
     implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1"
     implementation "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.1"

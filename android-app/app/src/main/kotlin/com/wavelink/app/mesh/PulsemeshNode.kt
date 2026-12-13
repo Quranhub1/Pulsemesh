@@ -331,13 +331,33 @@ class PulsemeshNode(
                 }
             }
             MeshProtocol.TYPE_RELAY_ENVELOPE -> {
-                relayCache.put(
-                    id = "${header.senderShortId}-${System.currentTimeMillis()}",
-                    targetShortId = header.targetShortId,
-                    payload = body
-                )
-                _relayCacheMb.update { current ->
-                    relayCache.currentSizeBytes() / (1024.0 * 1024.0)
+                if (header.targetShortId == LOCAL_SHORT_ID) {
+                    // Deliver to me: cache locally.
+                    relayCache.put(
+                        id = "${header.senderShortId}-${System.currentTimeMillis()}",
+                        targetShortId = header.targetShortId,
+                        payload = body
+                    )
+                    _relayCacheMb.update { current ->
+                        relayCache.currentSizeBytes() / (1024.0 * 1024.0)
+                    }
+                } else {
+                    // Multi-hop: forward toward the target if we have hops remaining.
+                    val nextHopCount = (header.hopCount + 1).toByte()
+                    if (nextHopCount <= header.maxHops) {
+                        val forwardHeader = MeshHeader(
+                            type = header.type,
+                            hopCount = nextHopCount,
+                            maxHops = header.maxHops,
+                            flags = header.flags,
+                            senderShortId = header.senderShortId,
+                            targetShortId = header.targetShortId,
+                            payloadLength = body.size
+                        )
+                        val forwardPayload = forwardHeader.toBytes() + body
+                        broadcastRelayEnvelope(forwardPayload, excludeIp = ip)
+                    }
+                    // Drop if hop limit exceeded (store-and-forward TTL handled by relay cache).
                 }
             }
             MeshProtocol.TYPE_NOISE_HANDSHAKE -> {
@@ -345,6 +365,53 @@ class PulsemeshNode(
             }
             else -> { /* ignore */ }
         }
+    }
+
+    /**
+     * Broadcasts a relay envelope to all known peers except [excludeIp].
+     * Used for multi-hop store-and-forward: each peer that receives an envelope
+     * not addressed to it re-broadcasts until hopCount reaches maxHops.
+     */
+    private suspend fun broadcastRelayEnvelope(payload: ByteArray, excludeIp: String?) {
+        for (peer in peersMap.values) {
+            if (peer.deviceAddress == excludeIp) continue
+            try {
+                wifiTransport.sendTcpPayload(
+                    host = peer.deviceAddress,
+                    port = MeshProtocol.DEFAULT_CONTROL_TCP_PORT,
+                    payload = payload
+                )
+            } catch (_: Exception) {
+                // Peer may be unreachable; skip.
+            }
+        }
+    }
+
+    /**
+     * Stores a payload in the encrypted relay cache and broadcasts it toward [targetShortId]
+     * using multi-hop store-and-forward. Other nodes between here and the target will
+     * cache-and-forward until the payload reaches its destination.
+     */
+    suspend fun relayToTarget(targetShortId: Int, payload: ByteArray): Boolean {
+        val id = "${LOCAL_SHORT_ID}-${System.currentTimeMillis()}"
+        val stored = relayCache.put(id, targetShortId, payload)
+        if (!stored) return false
+
+        val header = MeshHeader(
+            type = MeshProtocol.TYPE_RELAY_ENVELOPE,
+            hopCount = 0,
+            maxHops = MeshProtocol.MAX_LIVE_VOICE_HOPS.toByte(),
+            flags = 0,
+            senderShortId = LOCAL_SHORT_ID,
+            targetShortId = targetShortId,
+            payloadLength = payload.size
+        )
+        val envelope = header.toBytes() + payload
+        broadcastRelayEnvelope(envelope, excludeIp = null)
+        _relayCacheMb.update { current ->
+            relayCache.currentSizeBytes() / (1024.0 * 1024.0)
+        }
+        return true
     }
 
     private fun generateRandomKey(): ByteArray {

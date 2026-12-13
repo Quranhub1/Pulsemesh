@@ -5,6 +5,7 @@ import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.Inet4Address
@@ -120,10 +121,12 @@ class LocalBrowserPortalServer(
                     sendText(out, 400, "Bad Request", "Malformed HTTP request.")
                     return
                 }
-                if (parts[0] != "GET") {
-                    sendText(out, 405, "Method Not Allowed", "Only GET is supported.")
+                val method = parts[0]
+                if (method != "GET" && method != "PUT") {
+                    sendText(out, 405, "Method Not Allowed", "Only GET and PUT are supported.")
                     return
                 }
+                val headers = mutableMapOf<String, String>()
                 var count = 0
                 while (true) {
                     val line = readHttpLine(input, 8192)
@@ -132,10 +135,12 @@ class LocalBrowserPortalServer(
                         return
                     }
                     if (line.isEmpty()) break
-                    if (++count > 32 || line.indexOf(':') <= 0) {
+                    val colonIdx = line.indexOf(':')
+                    if (++count > 32 || colonIdx <= 0) {
                         sendText(out, 400, "Bad Request", "Invalid HTTP headers.")
                         return
                     }
+                    headers[line.substring(0, colonIdx).trim().lowercase()] = line.substring(colonIdx + 1).trim()
                 }
                 val target = parts[1]
                 if (!target.startsWith("/") || target.startsWith("//")) {
@@ -150,6 +155,11 @@ class LocalBrowserPortalServer(
                     return
                 }
                 when {
+                    method == "PUT" && decoded.startsWith("/upload/") -> {
+                        val fileName = decoded.removePrefix("/upload/")
+                        val contentLength = headers["content-length"]?.toLongOrNull() ?: -1L
+                        serveUpload(out, input, fileName, contentLength)
+                    }
                     decoded == "/" || decoded == "/index.html" -> serveIndex(out)
                     decoded.startsWith("/download/") -> serveDownload(out, decoded.removePrefix("/download/"))
                     else -> sendText(out, 404, "Not Found", "Requested resource was not found.")
@@ -223,6 +233,57 @@ class LocalBrowserPortalServer(
         out.flush()
     }
 
+    /**
+     * Handles PUT /upload/<filename>. Writes the request body to a file in [sharedDir].
+     *
+     * Path traversal is blocked: only plain filenames are accepted. Content-Length is
+     * enforced to prevent unbounded writes. Existing files are overwritten.
+     */
+    private fun serveUpload(out: OutputStream, input: InputStream, name: String, contentLength: Long) {
+        if (name.isBlank() || name == "." || name == ".." || name.contains('/') ||
+            name.contains('\\') || name.any { it == '\u0000' }) {
+            sendText(out, 400, "Bad Request", "Invalid file name.")
+            return
+        }
+        if (contentLength <= 0L) {
+            sendText(out, 411, "Length Required", "Content-Length header is required.")
+            return
+        }
+        if (contentLength > MAX_UPLOAD_BYTES) {
+            sendText(out, 413, "Payload Too Large", "File exceeds $MAX_UPLOAD_BYTES bytes.")
+            return
+        }
+
+        val root = sharedDir.canonicalFile
+        val targetFile = File(root, name).canonicalFile
+        if (targetFile.parentFile != root) {
+            sendText(out, 400, "Bad Request", "Invalid file path.")
+            return
+        }
+
+        try {
+            FileOutputStream(targetFile).use { fos ->
+                var remaining = contentLength
+                val buffer = ByteArray(64 * 1024)
+                while (remaining > 0L) {
+                    val toRead = Math.min(buffer.size.toInt(), remaining.toInt())
+                    val read = input.read(buffer, 0, toRead)
+                    if (read < 0) {
+                        sendText(out, 400, "Bad Request", "Connection closed before upload completed.")
+                        return@use
+                    }
+                    fos.write(buffer, 0, read)
+                    remaining -= read
+                }
+            }
+            val body = "Uploaded: $name (${contentLength} bytes)\n".toByteArray(StandardCharsets.UTF_8)
+            sendResponse(out, 200, "OK", "text/plain; charset=utf-8", body)
+        } catch (e: Exception) {
+            targetFile.delete()
+            sendText(out, 500, "Internal Server Error", "Upload failed: ${e.message ?: "unknown"}")
+        }
+    }
+
     private fun sendText(out: OutputStream, code: Int, status: String, message: String) =
         sendResponse(out, code, status, "text/plain; charset=utf-8", message.toByteArray(StandardCharsets.UTF_8))
 
@@ -271,5 +332,9 @@ class LocalBrowserPortalServer(
             '\'' -> append("&#39;")
             else -> append(ch)
         }
+    }
+
+    companion object {
+        const val MAX_UPLOAD_BYTES: Long = 1024L * 1024L * 1024L // 1 GB
     }
 }
