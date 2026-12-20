@@ -4,8 +4,11 @@ import android.Manifest
 import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.database.Cursor
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -24,17 +27,31 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.lifecycleScope
 import com.wavelink.discovery.BlePeerScanner
 import com.wavelink.discovery.DiscoveredPeer
+import com.wavelink.media.LocalBrowserPortalServer
 import com.wavelink.ui.MeshDashboardScreen
 import com.wavelink.ui.PeerUiItem
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
  private val discovered = mutableStateListOf<DiscoveredPeer>()
  private var status by mutableStateOf("Ready to discover nearby devices")
  private var scanner: BlePeerScanner? = null
+ private val sharedDirectory by lazy { File(filesDir, "shared").apply { mkdirs() } }
+ private val portal by lazy { LocalBrowserPortalServer(sharedDirectory) }
+ private var portalRunning by mutableStateOf(false)
+ private var portalAddress by mutableStateOf("")
+
  private val permissionRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
   if (grants.values.all { it }) startBleScan() else status = "Bluetooth permissions were not granted"
+ }
+ private val filePicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+  if (uris.isNotEmpty()) copySelectedFiles(uris)
  }
 
  override fun onCreate(savedInstanceState: Bundle?) {
@@ -42,22 +59,92 @@ class MainActivity : ComponentActivity() {
   setContent {
    MaterialTheme {
     Surface(Modifier.fillMaxSize()) {
-     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
       Text("PULSEMESH", style = MaterialTheme.typography.headlineMedium)
       Text(status, style = MaterialTheme.typography.bodyMedium)
       Button(onClick = { requestScanPermissions() }) { Text("Discover nearby devices") }
+      Button(onClick = { filePicker.launch(arrayOf("*/*")) }) { Text("Choose files to share") }
+      Button(onClick = { togglePortal() }) {
+       Text(if (portalRunning) "Stop browser portal" else "Start browser portal")
+      }
+      if (portalAddress.isNotBlank()) Text("Open on another device: $portalAddress", style = MaterialTheme.typography.bodySmall)
       MeshDashboardScreen(
        modifier = Modifier.weight(1f),
        peers = discovered.map { peer ->
         PeerUiItem("Pulsemesh " + peer.peerShortId.toUInt().toString(16).takeLast(6), peer.peerShortId.toUInt().toString(16), peer.batteryPercent, peer.recommendedRole().name.lowercase().replace('_', ' '))
        },
        relayCacheMb = 0.0,
-       onStartCall = { status = "Voice calling requires an established peer transport." },
-       onSendMedia = { status = "Connect to a peer before sending media." }
+       onStartCall = { status = "Voice calling requires an authenticated peer session; this is not connected yet." },
+       onSendMedia = { status = "Use the local browser portal to download shared files. Direct peer transfer is not wired into the app yet." }
       )
      }
     }
    }
+  }
+ }
+
+ private fun togglePortal() {
+  if (portalRunning) {
+   portal.stop()
+   portalRunning = false
+   portalAddress = ""
+   status = "Local browser portal stopped"
+   return
+  }
+  runCatching {
+   portal.start()
+   val addresses = portal.getLocalIpv4Addresses()
+   portalAddress = addresses.firstOrNull()?.let { "http://$it:8080" } ?: "Portal running; no LAN IPv4 address found"
+   portalRunning = true
+   status = "Portal active. Only share this address with trusted devices on your local network."
+  }.onFailure {
+   status = it.message ?: "Could not start the local browser portal"
+   portalRunning = false
+  }
+ }
+
+ private fun copySelectedFiles(uris: List<Uri>) {
+  lifecycleScope.launch {
+   val result = withContext(Dispatchers.IO) {
+    var copied = 0
+    val errors = mutableListOf<String>()
+    for (uri in uris) {
+     try {
+      val suppliedName = queryDisplayName(uri) ?: "shared-file"
+      val safeName = suppliedName.substringAfterLast('/').substringAfterLast('\\')
+       .replace(Regex("[^A-Za-z0-9._ -]"), "_").take(120).ifBlank { "shared-file" }
+      var destination = File(sharedDirectory, safeName)
+      var suffix = 1
+      while (destination.exists()) {
+       val stem = safeName.substringBeforeLast('.', safeName)
+       val extension = safeName.substringAfterLast('.', "").let { if (it == safeName) "" else ".$it" }
+       destination = File(sharedDirectory, "$stem ($suffix)$extension")
+       suffix++
+      }
+      val input = contentResolver.openInputStream(uri) ?: error("Cannot open selected file")
+      input.use { source -> destination.outputStream().use { target -> source.copyTo(target) } }
+      copied++
+     } catch (error: Exception) {
+      errors += error.message ?: "File copy failed"
+     }
+    }
+    copied to errors
+   }
+   status = if (result.second.isEmpty()) {
+    "Added ${result.first} file(s) to the local share folder"
+   } else {
+    "Added ${result.first} file(s); ${result.second.size} could not be copied"
+   }
+  }
+ }
+
+ private fun queryDisplayName(uri: Uri): String? {
+  var cursor: Cursor? = null
+  return try {
+   cursor = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+   if (cursor?.moveToFirst() == true) cursor.getString(0) else null
+  } finally {
+   cursor?.close()
   }
  }
 
@@ -86,5 +173,10 @@ class MainActivity : ComponentActivity() {
  }
 
  override fun onStop() { scanner?.stop(); super.onStop() }
- override fun onDestroy() { scanner?.stop(); scanner = null; super.onDestroy() }
+ override fun onDestroy() {
+  scanner?.stop()
+  scanner = null
+  if (portalRunning) portal.close()
+  super.onDestroy()
+ }
 }
