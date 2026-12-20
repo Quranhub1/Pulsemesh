@@ -8,5 +8,5 @@ android {
 }
 dependencies {
  implementation(project(":android-app:app-ui")); implementation(project(":android-app:core-discovery")); implementation(project(":android-app:media-transfer")); implementation(project(":android-app:relay-cache")); implementation(project(":android-app:transport-wifi")); implementation(project(":android-app:voice-engine")); implementation(project(":shared-protocol"))
- implementation(platform("androidx.compose:compose-bom:2024.12.01")); implementation("androidx.activity:activity-compose:1.9.3"); implementation("androidx.compose.material3:material3"); implementation("androidx.compose.ui:ui"); implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7"); testImplementation("junit:junit:4.13.2")
+ implementation(platform("androidx.compose:compose-bom:2024.12.01")); implementation("androidx.activity:activity-compose:1.9.3"); implementation("androidx.compose.foundation:foundation"); implementation("androidx.compose.material3:material3"); implementation("androidx.compose.ui:ui"); implementation("androidx.core:core-ktx:1.15.0"); implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7"); testImplementation("junit:junit:4.13.2")
 }
