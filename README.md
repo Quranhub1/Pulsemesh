@@ -23,7 +23,7 @@ The lower-level transport, media, relay, and voice modules are library primitive
 
 - BLE discovery is advertisement-only; it does not authenticate a peer or establish a session.
 - Wi-Fi Direct discovery and group-owner negotiation require additional lifecycle and connection orchestration.
-- The browser portal is read-only and unauthenticated. Start it only on a trusted local network.
+- The browser portal is read-only and uses a random per-session access token. The token is carried in the shared URL; anyone holding that URL can download the shared files. The portal uses plain HTTP, so the token and file contents are not encrypted in transit. Start it only on a trusted local network.
 - The TCP file-transfer protocol and UDP voice frames do not provide peer authentication or end-to-end encryption.
 - The voice engine sends raw PCM and does not yet implement a production codec, jitter buffer, congestion control, or encrypted signaling.
 - A production release needs authenticated key exchange, encrypted transport, user consent for incoming files, background-service lifecycle handling, and device-to-device integration tests.
