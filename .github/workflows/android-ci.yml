@@ -21,3 +21,9 @@ jobs:
           gradle-version: '8.9'
       - name: Build and test
         run: gradle :android-app:app:assembleDebug :shared-protocol:test
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: pulsemesh-debug-apk
+          path: android-app/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
