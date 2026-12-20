@@ -15,9 +15,11 @@ The installable debug APK is produced at `android-app/app/build/outputs/apk/debu
 
 ## Current application behavior
 
-The launcher app requests the required Bluetooth permissions and scans for BLE advertisements using the Pulsemesh service UUID. Discovered peers are shown with their advertised battery level and an advisory node role. The dashboard exposes call and media actions, but those actions currently report that a peer transport/session must be established first.
+The launcher app requests the required Bluetooth permissions and scans for BLE advertisements using the Pulsemesh service UUID. Discovered peers are shown with their advertised battery level and an advisory node role. The app does not yet advertise its own BLE identity, so peer discovery requires another device to emit a compatible advertisement.
 
-The lower-level transport, media, relay, and voice modules are library primitives. They are not yet orchestrated into a complete end-to-end calling or file-sharing session by the launcher app.
+For browser-based sharing, choose files through Android's system document picker, start the local portal, and open one of the displayed tokenized URLs from another device on the same trusted Wi-Fi network. The portal supports read-only downloads of the selected files.
+
+The dashboard's Wi-Fi call and direct peer media actions are not yet connected to an authenticated peer session. The lower-level Wi-Fi, TCP, resumable transfer, relay, and voice modules remain primitives rather than a complete end-to-end mesh orchestration layer.
 
 ## Network and security limitations
 
