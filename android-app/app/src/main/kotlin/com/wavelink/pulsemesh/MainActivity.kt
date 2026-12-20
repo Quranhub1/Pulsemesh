@@ -94,7 +94,7 @@ class MainActivity : ComponentActivity() {
   runCatching {
    portal.start()
    val addresses = portal.getLocalIpv4Addresses()
-   portalAddress = addresses.firstOrNull()?.let { "http://$it:8080" } ?: "Portal running; no LAN IPv4 address found"
+   portalAddress = addresses.joinToString("  •  ") { "http://$it:8080" }.ifBlank { "Portal running; no LAN IPv4 address found" }
    portalRunning = true
    status = "Portal active. Only share this address with trusted devices on your local network."
   }.onFailure {
@@ -121,9 +121,15 @@ class MainActivity : ComponentActivity() {
        destination = File(sharedDirectory, "$stem ($suffix)$extension")
        suffix++
       }
+      val temporary = File(sharedDirectory, destination.name + ".uploading")
       val input = contentResolver.openInputStream(uri) ?: error("Cannot open selected file")
-      input.use { source -> destination.outputStream().use { target -> source.copyTo(target) } }
-      copied++
+      try {
+       input.use { source -> temporary.outputStream().use { target -> source.copyTo(target) } }
+       check(temporary.renameTo(destination)) { "Could not finalize copied file" }
+       copied++
+      } finally {
+       temporary.delete()
+      }
      } catch (error: Exception) {
       errors += error.message ?: "File copy failed"
      }
