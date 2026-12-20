@@ -12,6 +12,8 @@ import java.net.NetworkInterface
 import java.net.SocketException
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadFactory
@@ -25,6 +27,9 @@ class LocalBrowserPortalServer(
     private val port: Int = MeshProtocol.DEFAULT_WEB_PORTAL_PORT
 ) : AutoCloseable {
     private val running = AtomicBoolean(false)
+    /** Per-instance bearer secret; share it only with devices allowed to access this portal. */
+    val accessToken: String = ByteArray(32).also(SecureRandom()::nextBytes)
+        .joinToString("") { "%02x".format(java.util.Locale.ROOT, it) }
     @Volatile private var serverSocket: java.net.ServerSocket? = null
     @Volatile private var acceptThread: Thread? = null
     @Volatile private var clientExecutor: ThreadPoolExecutor? = null
@@ -142,6 +147,19 @@ class LocalBrowserPortalServer(
                     sendText(out, 400, "Bad Request", "Invalid request target.")
                     return
                 }
+                val tokenValues = target.substringAfter('?', "").split('&')
+                    .filter { it.startsWith("token=") }
+                val suppliedToken = tokenValues.singleOrNull()?.substringAfter('=')?.let {
+                    runCatching { URLDecoder.decode(it, StandardCharsets.UTF_8.name()) }.getOrNull()
+                }
+                val authorized = suppliedToken != null && MessageDigest.isEqual(
+                    accessToken.toByteArray(StandardCharsets.UTF_8),
+                    suppliedToken.toByteArray(StandardCharsets.UTF_8)
+                )
+                if (!authorized) {
+                    sendText(out, 401, "Unauthorized", "A valid portal access token is required.")
+                    return
+                }
                 val decoded = try {
                     URLDecoder.decode(target.substringBefore('?').substringBefore('#').replace("+", "%2B"),
                         StandardCharsets.UTF_8.name())
@@ -171,7 +189,7 @@ class LocalBrowserPortalServer(
                 val name = java.net.URLEncoder.encode(file.name, StandardCharsets.UTF_8.name()).replace("+", "%20")
                 val label = escapeHtml(file.name)
                 val size = file.length() / 1024.0
-                append("<li><a href=\"/download/$name\">$label</a> ")
+                append("<li><a href=\"/download/$name?token=$accessToken\">$label</a> ")
                 append("<small>(" + String.format(java.util.Locale.ROOT, "%.1f", size) + " KB)</small></li>")
             }
         }
