@@ -17,69 +17,32 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 
-data class PeerUiItem(
-    val name: String,
-    val shortIdHex: String,
-    val batteryPercent: Int,
-    val roleLabel: String
-)
+data class PeerUiItem(val name: String, val shortIdHex: String, val batteryPercent: Int, val roleLabel: String)
 
 @Composable
 fun MeshDashboardScreen(
     peers: List<PeerUiItem>,
     relayCacheMb: Double,
     onStartCall: (PeerUiItem) -> Unit,
-    onSendMedia: (PeerUiItem) -> Unit
+    onSendMedia: (PeerUiItem) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val safeCacheMb = relayCacheMb.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Text(
-            text = "Offline Wi-Fi Mesh",
-            style = MaterialTheme.typography.headlineSmall
-        )
-        Text(
-            text = "Relay Cache: ${String.format(Locale.ROOT, "%.1f", safeCacheMb)} / 250.0 MB • Live Voice Cap: 3 Hops",
-            style = MaterialTheme.typography.bodyMedium
-        )
-
+    Column(modifier = modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Offline Wi-Fi Mesh", style = MaterialTheme.typography.headlineSmall)
+        Text("Relay Cache: ${String.format(Locale.ROOT, "%.1f", safeCacheMb)} / 250.0 MB • Live Voice Cap: 3 Hops", style = MaterialTheme.typography.bodyMedium)
         if (peers.isEmpty()) {
-            Text(
-                text = "No nearby peers discovered yet.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Text("No nearby peers discovered yet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
                 items(peers, key = { it.shortIdHex }) { peer ->
                     Card(modifier = Modifier.fillMaxWidth()) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = "${peer.name} (#${peer.shortIdHex})",
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                            Text(
-                                text = "Battery: ${peer.batteryPercent.coerceIn(0, 100)}% • Role: ${peer.roleLabel}",
-                                style = MaterialTheme.typography.bodySmall
-                            )
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("${peer.name} (#${peer.shortIdHex})", style = MaterialTheme.typography.titleMedium)
+                            Text("Battery: ${peer.batteryPercent.coerceIn(0, 100)}% • Role: ${peer.roleLabel}", style = MaterialTheme.typography.bodySmall)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = { onStartCall(peer) }) {
-                                    Text("Wi-Fi Call")
-                                }
-                                Button(onClick = { onSendMedia(peer) }) {
-                                    Text("Send Media")
-                                }
+                                Button(onClick = { onStartCall(peer) }) { Text("Wi-Fi Call") }
+                                Button(onClick = { onSendMedia(peer) }) { Text("Send Media") }
                             }
                         }
                     }
