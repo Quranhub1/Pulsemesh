@@ -142,7 +142,7 @@ class MainActivity : ComponentActivity() {
   var cursor: Cursor? = null
   return try {
    cursor = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-   if (cursor?.moveToFirst() == true) cursor.getString(0) else null
+   cursor?.let { if (it.moveToFirst()) it.getString(0) else null }
   } finally {
    cursor?.close()
   }
