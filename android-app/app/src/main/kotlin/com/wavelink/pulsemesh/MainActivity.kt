@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.weight
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -23,7 +24,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import com.wavelink.discovery.BlePeerScanner
 import com.wavelink.discovery.DiscoveredPeer
 import com.wavelink.ui.MeshDashboardScreen
@@ -47,6 +47,7 @@ class MainActivity : ComponentActivity() {
       Text(status, style = MaterialTheme.typography.bodyMedium)
       Button(onClick = { requestScanPermissions() }) { Text("Discover nearby devices") }
       MeshDashboardScreen(
+       modifier = Modifier.weight(1f),
        peers = discovered.map { peer ->
         PeerUiItem("Pulsemesh " + peer.peerShortId.toUInt().toString(16).takeLast(6), peer.peerShortId.toUInt().toString(16), peer.batteryPercent, peer.recommendedRole().name.lowercase().replace('_', ' '))
        },
@@ -62,7 +63,7 @@ class MainActivity : ComponentActivity() {
 
  private fun requestScanPermissions() {
   val required = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT) else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
-  val missing = required.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
+  val missing = required.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
   if (missing.isEmpty()) startBleScan() else permissionRequest.launch(missing.toTypedArray())
  }
 
