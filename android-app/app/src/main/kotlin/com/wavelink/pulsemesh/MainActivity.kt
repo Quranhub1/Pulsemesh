@@ -94,7 +94,7 @@ class MainActivity : ComponentActivity() {
   runCatching {
    portal.start()
    val addresses = portal.getLocalIpv4Addresses()
-   portalAddress = addresses.joinToString("  •  ") { "http://$it:8080" }.ifBlank { "Portal running; no LAN IPv4 address found" }
+   portalAddress = addresses.joinToString("  •  ") { "http://$it:8080/?token=${portal.accessToken}" }.ifBlank { "Portal running; no LAN IPv4 address found" }
    portalRunning = true
    status = "Portal active. Only share this address with trusted devices on your local network."
   }.onFailure {
