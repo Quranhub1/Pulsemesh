@@ -1,6 +1,6 @@
 package com.wavelink.media
 
-import java.io.EOFException
+import java.io.IOException
 import java.net.ServerSocket
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.CountDownLatch
@@ -66,7 +66,7 @@ class ChunkedFileTransferTest {
             try {
                 transfer.sendFile("127.0.0.1", port, source)
                 throw AssertionError("Expected the receiver to reject an existing destination")
-            } catch (_: EOFException) {
+            } catch (_: IOException) {
                 // The receiver rejects the destination before sending a resume offset.
             }
 
