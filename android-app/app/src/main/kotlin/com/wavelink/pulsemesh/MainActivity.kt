@@ -34,6 +34,7 @@ import com.wavelink.discovery.BlePeerScanner
 import com.wavelink.discovery.DiscoveredPeer
 import com.wavelink.media.LocalBrowserPortalServer
 import com.wavelink.protocol.MeshProtocol
+import com.wavelink.security.AndroidPeerIdentityStore
 import com.wavelink.ui.MeshDashboardScreen
 import com.wavelink.ui.PeerUiItem
 import java.io.File
@@ -47,6 +48,7 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
  private val discovered = mutableStateListOf<DiscoveredPeer>()
  private var status by mutableStateOf("Ready to discover nearby devices")
+ private var identityFingerprint by mutableStateOf("Generating device identity…")
  private var scanner: BlePeerScanner? = null
  private var advertiser: BlePeerAdvertiser? = null
  private var discoveryRequested = false
@@ -65,12 +67,16 @@ class MainActivity : ComponentActivity() {
 
  override fun onCreate(savedInstanceState: Bundle?) {
   super.onCreate(savedInstanceState)
+  runCatching { AndroidPeerIdentityStore().fingerprint() }
+   .onSuccess { identityFingerprint = it }
+   .onFailure { identityFingerprint = "Unavailable"; status = "Secure identity unavailable: " + (it.message ?: "Android Keystore error") }
   setContent {
    MaterialTheme {
     Surface(Modifier.fillMaxSize()) {
      Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
       Text("PULSEMESH", style = MaterialTheme.typography.headlineMedium)
       Text(status, style = MaterialTheme.typography.bodyMedium)
+      Text("Device identity fingerprint (verify with peers out of band): $identityFingerprint", style = MaterialTheme.typography.bodySmall)
       Button(onClick = { requestScanPermissions() }) { Text("Discover nearby devices") }
       Button(onClick = { filePicker.launch(arrayOf("*/*")) }) { Text("Choose files to share") }
       Button(onClick = { togglePortal() }) {
