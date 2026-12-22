@@ -1,6 +1,5 @@
 package com.wavelink.security
 
-import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import java.security.KeyPair
@@ -9,8 +8,7 @@ import java.security.KeyStore
 import java.security.PrivateKey
 
 /** Device-local signing identity backed by Android Keystore (private key is non-exportable). */
-class AndroidPeerIdentityStore(context: Context) {
-    private val appContext = context.applicationContext
+class AndroidPeerIdentityStore {
 
     fun getOrCreate(alias: String = DEFAULT_ALIAS): KeyPair {
         require(alias.matches(Regex("^[A-Za-z0-9._-]{1,80}$"))) { "Invalid identity alias" }
