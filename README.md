@@ -35,7 +35,7 @@ Additional limitations:
 
 - Wi-Fi Direct connection state is lifecycle-aware, but group formation and address discovery vary by Android vendor and require hardware testing.
 - The browser portal is read-only and uses a random per-session access token. The token is carried in the shared URL; anyone holding that URL can download the shared files. The portal uses plain HTTP, so the token and file contents are not encrypted in transit. Start it only on a trusted local network.
-- The standalone Wi-Fi TCP message primitive still supports a legacy plaintext mode when callers omit secure-session handling; do not use that mode for sensitive data. The secure chunked file-transfer path has no plaintext fallback. UDP voice frames remain unencrypted and voice calling is not wired into the authenticated peer session.
+- The standalone Wi-Fi TCP message primitive still supports a legacy plaintext mode when callers omit secure-session handling; do not use that mode for sensitive data. The secure chunked file-transfer path has no plaintext fallback. The voice engine now accepts an authenticated session and encrypts the complete UDP mesh header plus PCM frame using separate datagram keys and a 64-packet replay window that tolerates reordering/loss. The app does not yet establish or pass a voice session to the call UI; calls remain unavailable until signaling, session lifecycle, and audio quality controls are wired.
 
 - The voice engine sends raw PCM and does not yet implement a production codec, jitter buffer, congestion control, or encrypted signaling.
 - The current secure receive UI accepts a single selected peer fingerprint for incoming sessions. Add a per-peer authorization/consent prompt before production use, especially when supporting multiple peers.
