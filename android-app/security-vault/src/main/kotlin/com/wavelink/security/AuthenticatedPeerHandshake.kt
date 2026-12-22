@@ -69,7 +69,7 @@ object AuthenticatedPeerHandshake {
 
     /** Decodes a bounded wire offer. Cryptographic and trust checks happen in [verifyOffer]. */
     fun decode(encoded: ByteArray): Offer {
-        require(encoded.size in 8..MAX_OFFER_BYTES) { "Invalid handshake offer size" }
+        require(encoded.size in 11..MAX_OFFER_BYTES) { "Invalid handshake offer size" }
         val input = ByteBuffer.wrap(encoded)
         require(input.get() == VERSION) { "Unsupported handshake version" }
         val role = input.get()
