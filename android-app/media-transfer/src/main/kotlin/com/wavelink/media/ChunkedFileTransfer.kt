@@ -216,7 +216,7 @@ class ChunkedFileTransfer(
         require(suppliedName.isNotBlank() && suppliedName != "." && suppliedName != "..") {
             "Invalid filename"
         }
-        require(suppliedName == File(suppliedName).name && !suppliedName.contains('/') && !suppliedName.contains('\\\\')) {
+        require(suppliedName == File(suppliedName).name && !suppliedName.contains('/') && !suppliedName.contains('\\')) {
             "Path components are not allowed in transferred filenames"
         }
 
