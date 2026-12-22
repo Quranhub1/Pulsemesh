@@ -188,6 +188,12 @@ class MainActivity : ComponentActivity() {
   }.onFailure { wifiStatus = it.message ?: "Could not start secure receiver" }
  }
 
+ private fun stopSecureReceive() {
+  secureReceiver?.close()
+  secureReceiver = null
+  wifiStatus = "Authenticated file receiver stopped"
+ }
+
  private fun sendSharedFile(file: File) {
   val host = wifiGroupOwnerAddress
   if (host.isBlank() || isWifiGroupOwner || trustedPeerFingerprint.isBlank()) return
