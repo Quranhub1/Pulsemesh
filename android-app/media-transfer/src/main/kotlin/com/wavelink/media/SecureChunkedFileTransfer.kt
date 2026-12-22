@@ -107,7 +107,7 @@ class SecureChunkedFileTransfer(
                     onProgress(sent, total)
                 }
             }
-            writeSecureFrame(output, session, byteArrayOf(TYPE_END))
+            writeSecureFrame(output, session, byteArrayOf(TYPE_END.toByte()))
         }
     }
 
@@ -247,7 +247,7 @@ class SecureChunkedFileTransfer(
                 received += length
             }
             val end = readSecureFrame(input, session)
-            require(end.contentEquals(byteArrayOf(TYPE_END))) { "Missing secure transfer terminator" }
+            require(end.contentEquals(byteArrayOf(TYPE_END.toByte()))) { "Missing secure transfer terminator" }
             destination.fd.sync()
         }
         require(MessageDigest.isEqual(sha256(partial), expectedDigest)) {
