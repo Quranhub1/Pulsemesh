@@ -96,10 +96,14 @@ class EphemeralSecureSession private constructor(
         private const val KEY_BYTES = 32
         private const val NONCE_PREFIX_BYTES = 4
 
-        data class EphemeralKeyPair internal constructor(
-            val publicKeyEncoded: ByteArray,
+        class EphemeralKeyPair internal constructor(
+            publicKeyEncoded: ByteArray,
             internal val keyPair: KeyPair
-        )
+        ) {
+            private val encodedPublicKey = publicKeyEncoded.copyOf()
+            val publicKeyEncoded: ByteArray
+                get() = encodedPublicKey.copyOf()
+        }
 
         /** Generates a fresh P-256 ECDH key pair. Keep the returned object private to the handshake. */
         fun generateEphemeralKeyPair(): EphemeralKeyPair {
