@@ -10,32 +10,35 @@ Requirements: JDK 17, Android SDK Platform 35, and Android Build Tools installed
 gradle :android-app:app:assembleDebug
 gradle :shared-protocol:test
 gradle :android-app:security-vault:testDebugUnitTest
+gradle :android-app:media-transfer:testDebugUnitTest
 ```
 
 The installable debug APK is produced at `android-app/app/build/outputs/apk/debug/app-debug.apk`. GitHub Actions runs the Android build and unit tests on pushes and pull requests.
 
 ## Current application behavior
 
-The launcher requests the required Bluetooth permissions and scans for Pulsemesh BLE service advertisements while also advertising its own service-data identity. Advertisements include a stable per-installation short identifier, capability flags, and battery percentage. Discovery and advertising are unauthenticated presence signals only; they do not establish a trusted peer session.
+The launcher scans and advertises Pulsemesh BLE presence signals. Advertisements include a stable per-installation short identifier, capability flags, and battery percentage. BLE discovery is not authentication.
 
-For browser-based sharing, choose files through Android's system document picker, start the local portal, and open one of the displayed tokenized URLs from another device on the same trusted Wi-Fi network. The portal supports read-only downloads of the selected files.
+The app also requests Nearby Wi-Fi permission, discovers Wi-Fi Direct peers, displays group state and the group-owner address, and lets the user initiate a connection. The app displays its local SHA-256 identity fingerprint. Add a peer fingerprint only after comparing it with that peer through a trusted out-of-band channel; saved pins can be selected in the UI.
 
-The dashboard's Wi-Fi call and direct peer media actions are intentionally unavailable until a trusted peer session exists. The lower-level Wi-Fi, TCP, resumable transfer, relay, and voice modules remain primitives rather than a complete end-to-end mesh orchestration layer.
+For secure file transfer, form a Wi-Fi Direct group. On the group-owner device, select the sender's verified fingerprint and start the authenticated file receiver. On the client device, select the group owner's verified fingerprint, choose files to share, and use the Secure-send action. The sender and receiver perform signed ephemeral ECDH on the same TCP connection before transferring. The transfer encrypts metadata, resume offsets, chunks, and completion markers, checks a SHA-256 file digest, and only reports success after the receiver confirms integrity and finalization. Current UI flow supports client-to-group-owner sends; reverse-direction peer addressing is not yet implemented.
+
+For browser-based sharing, choose files through Android's system document picker, start the local portal, and open one of the displayed tokenized URLs from another device on the same trusted Wi-Fi network. The portal supports read-only downloads of selected files.
 
 ## Security foundations and limitations
 
 The `security-vault` module contains an experimental ephemeral transport session using P-256 ECDH, HKDF-SHA256, and AES-256-GCM. It derives separate directional keys, authenticates packet sequence metadata, rejects replayed/out-of-order frames, and rejects modified ciphertext. Unit tests cover bidirectional encryption and tamper/replay rejection.
 
-The module also provides signed ephemeral-key offers, SHA-256 identity fingerprints, and an Android Keystore-backed device signing identity. The app displays its local identity fingerprint for out-of-band comparison. A small trusted-peer registry persists fingerprints only when the caller explicitly invokes its user-confirmation method. Handshake tests cover pinned identity verification, role mismatch, modified keys, and an authenticated ECDH session.
-
-**These are security building blocks, not a finished pairing flow.** The app does not yet exchange signed offers with discovered peers, ask users to compare and approve remote fingerprints, or pass resulting sessions into TCP file transfer and voice. Do not mark a peer trusted based solely on a BLE advertisement or an unverified fingerprint.
+The module also provides signed ephemeral-key offers, SHA-256 identity fingerprints, and an Android Keystore-backed device signing identity. The app has an explicit fingerprint pin workflow; the user must compare fingerprints out of band before saving a trusted peer. The secure file-transfer API exchanges signed offers on the transfer socket and rejects clients without a matching trusted fingerprint. Do not trust a peer based solely on a BLE advertisement or an identity fingerprint received over the network.
 
 Additional limitations:
 
-- Wi-Fi Direct discovery and group-owner negotiation require application lifecycle orchestration.
+- Wi-Fi Direct connection state is lifecycle-aware, but group formation and address discovery vary by Android vendor and require hardware testing.
 - The browser portal is read-only and uses a random per-session access token. The token is carried in the shared URL; anyone holding that URL can download the shared files. The portal uses plain HTTP, so the token and file contents are not encrypted in transit. Start it only on a trusted local network.
-- The Wi-Fi TCP transport now exposes an encrypted single-frame send path and an optional server-side per-connection session provider. The caller must complete the signed, fingerprint-pinned handshake first and supply a fresh matching session for each TCP connection. The app does not yet orchestrate that handshake over the network or connect the transfer UI to it. The chunked file-transfer module and UDP voice frames are still not protected by the secure-session primitive.
+- The standalone Wi-Fi TCP message primitive still supports a legacy plaintext mode when callers omit secure-session handling; do not use that mode for sensitive data. The secure chunked file-transfer path has no plaintext fallback. UDP voice frames remain unencrypted and voice calling is not wired into the authenticated peer session.
+
 - The voice engine sends raw PCM and does not yet implement a production codec, jitter buffer, congestion control, or encrypted signaling.
-- A production release still needs authenticated identity binding, secure handshake confirmation, user consent for incoming files, background-service lifecycle handling, and device-to-device integration tests.
+- The current secure receive UI accepts a single selected peer fingerprint for incoming sessions. Add a per-peer authorization/consent prompt before production use, especially when supporting multiple peers.
+- A production release still needs background-service lifecycle handling, hardened transfer quotas, device-to-device integration tests across Android vendors, and a production voice codec/jitter/congestion stack.
 
 Do not expose the local portal or transport ports to untrusted networks.
