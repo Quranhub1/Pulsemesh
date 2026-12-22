@@ -27,12 +27,26 @@ object AuthenticatedPeerHandshake {
     private const val MAX_SIGNATURE_BYTES = 1024
     private val DOMAIN = "Pulsemesh authenticated ECDH handshake v1".toByteArray(Charsets.UTF_8)
 
-    data class Offer internal constructor(
-        val identityPublicKey: ByteArray,
-        val ephemeralPublicKey: ByteArray,
+    class Offer internal constructor(
+        identityPublicKey: ByteArray,
+        ephemeralPublicKey: ByteArray,
         val isInitiator: Boolean,
-        val signature: ByteArray
+        signature: ByteArray
     ) {
+        private val identityKeyBytes = identityPublicKey.copyOf()
+        private val ephemeralKeyBytes = ephemeralPublicKey.copyOf()
+        private val signatureBytes = signature.copyOf()
+        val identityPublicKey: ByteArray get() = identityKeyBytes.copyOf()
+        val ephemeralPublicKey: ByteArray get() = ephemeralKeyBytes.copyOf()
+        val signature: ByteArray get() = signatureBytes.copyOf()
+
+        fun copy(
+            identityPublicKey: ByteArray = this.identityPublicKey,
+            ephemeralPublicKey: ByteArray = this.ephemeralPublicKey,
+            isInitiator: Boolean = this.isInitiator,
+            signature: ByteArray = this.signature
+        ): Offer = Offer(identityPublicKey, ephemeralPublicKey, isInitiator, signature)
+
         fun encode(): ByteArray {
             require(identityPublicKey.size in 1..MAX_KEY_BYTES)
             require(ephemeralPublicKey.size in 1..MAX_KEY_BYTES)
