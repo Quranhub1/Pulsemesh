@@ -196,7 +196,7 @@ class SecureChunkedFileTransfer(
         val metadata = DataInputStream(ByteArrayInputStream(readSecureFrame(input, session)))
         require(metadata.readUnsignedByte() == TYPE_METADATA) { "Expected secure metadata" }
         val nameLength = metadata.readUnsignedShort()
-        require(nameLength in 1..MAX_FILENAME_BYTES && metadata.available() >= nameLength + 8) {
+        require(nameLength in 1..MAX_FILENAME_BYTES && metadata.available() >= nameLength + 40) {
             "Invalid secure filename length"
         }
         val nameBytes = ByteArray(nameLength).also(metadata::readFully)
