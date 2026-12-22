@@ -27,7 +27,7 @@ For browser-based sharing, choose files through Android's system document picker
 
 ## Security foundations and limitations
 
-The `security-vault` module contains an experimental ephemeral transport session using P-256 ECDH, HKDF-SHA256, and AES-256-GCM. It derives separate directional keys, authenticates packet sequence metadata, rejects replayed/out-of-order frames, and rejects modified ciphertext. Unit tests cover bidirectional encryption and tamper/replay rejection.
+The `security-vault` module contains an experimental ephemeral transport session using P-256 ECDH, HKDF-SHA256, and AES-256-GCM. It derives separate directional keys, authenticates packet sequence metadata, enforces in-order delivery for streams, and uses a separate 64-packet replay window for datagrams so limited reordering/loss is tolerated while replays and modified ciphertext are rejected. Unit tests cover bidirectional encryption and tamper/replay rejection.
 
 The module also provides signed ephemeral-key offers, SHA-256 identity fingerprints, and an Android Keystore-backed device signing identity. The app has an explicit fingerprint pin workflow; the user must compare fingerprints out of band before saving a trusted peer. The secure file-transfer API exchanges signed offers on the transfer socket and rejects clients without a matching trusted fingerprint. Do not trust a peer based solely on a BLE advertisement or an identity fingerprint received over the network.
 
