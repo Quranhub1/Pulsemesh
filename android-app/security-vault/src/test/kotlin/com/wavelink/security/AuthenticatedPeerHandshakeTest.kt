@@ -7,6 +7,10 @@ import org.junit.Test
 import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.spec.ECGenParameterSpec
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class AuthenticatedPeerHandshakeTest {
     private fun identity(): KeyPair =
@@ -54,6 +58,48 @@ class AuthenticatedPeerHandshakeTest {
         } finally {
             initiatorSession.close()
             responderSession.close()
+        }
+    }
+
+    @Test
+    fun exchangesSignedOffersOverTcpAndCreatesMatchingSessions() {
+        val initiatorIdentity = identity()
+        val responderIdentity = identity()
+        val executor = Executors.newSingleThreadExecutor()
+        ServerSocket(0).use { listener ->
+            val responderFuture = executor.submit<EphemeralSecureSession> {
+                listener.accept().use { socket ->
+                    socket.soTimeout = 5_000
+                    AuthenticatedPeerHandshake.exchange(
+                        socket.getInputStream(),
+                        socket.getOutputStream(),
+                        responderIdentity.private,
+                        responderIdentity.public,
+                        AuthenticatedPeerHandshake.fingerprint(initiatorIdentity.public),
+                        isInitiator = false
+                    )
+                }
+            }
+            val initiatorSession = Socket("127.0.0.1", listener.localPort).use { socket ->
+                socket.soTimeout = 5_000
+                AuthenticatedPeerHandshake.exchange(
+                    socket.getInputStream(),
+                    socket.getOutputStream(),
+                    initiatorIdentity.private,
+                    initiatorIdentity.public,
+                    AuthenticatedPeerHandshake.fingerprint(responderIdentity.public),
+                    isInitiator = true
+                )
+            }
+            val responderSession = responderFuture.get(10, TimeUnit.SECONDS)
+            try {
+                val packet = initiatorSession.encrypt("paired over tcp".toByteArray())
+                assertArrayEquals("paired over tcp".toByteArray(), responderSession.decrypt(packet))
+            } finally {
+                initiatorSession.close()
+                responderSession.close()
+                executor.shutdownNow()
+            }
         }
     }
 
