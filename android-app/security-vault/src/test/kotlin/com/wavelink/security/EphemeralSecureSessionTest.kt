@@ -41,6 +41,45 @@ class EphemeralSecureSessionTest {
     }
 
     @Test
+    fun datagramModeAllowsReorderingAndRejectsReplays() {
+        val a = EphemeralSecureSession.generateEphemeralKeyPair()
+        val b = EphemeralSecureSession.generateEphemeralKeyPair()
+        val sender = EphemeralSecureSession.establish(a, b.publicKeyEncoded, true)
+        val receiver = EphemeralSecureSession.establish(b, a.publicKeyEncoded, false)
+        try {
+            val packets = (0..3).map { sender.encryptDatagram(byteArrayOf(it.toByte())) }
+            assertArrayEquals(byteArrayOf(3), receiver.decryptDatagram(packets[3]))
+            assertArrayEquals(byteArrayOf(1), receiver.decryptDatagram(packets[1]))
+            assertArrayEquals(byteArrayOf(2), receiver.decryptDatagram(packets[2]))
+            assertArrayEquals(byteArrayOf(0), receiver.decryptDatagram(packets[0]))
+            assertThrows(IllegalArgumentException::class.java) {
+                receiver.decryptDatagram(packets[2])
+            }
+        } finally {
+            sender.close()
+            receiver.close()
+        }
+    }
+
+    @Test
+    fun datagramReplayWindowRejectsPacketsOlderThanSixtyFourSequences() {
+        val a = EphemeralSecureSession.generateEphemeralKeyPair()
+        val b = EphemeralSecureSession.generateEphemeralKeyPair()
+        val sender = EphemeralSecureSession.establish(a, b.publicKeyEncoded, true)
+        val receiver = EphemeralSecureSession.establish(b, a.publicKeyEncoded, false)
+        try {
+            val packets = (0..64).map { sender.encryptDatagram(byteArrayOf(it.toByte())) }
+            receiver.decryptDatagram(packets.last())
+            assertThrows(IllegalArgumentException::class.java) {
+                receiver.decryptDatagram(packets.first())
+            }
+        } finally {
+            sender.close()
+            receiver.close()
+        }
+    }
+
+    @Test
     fun rejectsModifiedCiphertextWithoutAdvancingReceiveSequence() {
         val a = EphemeralSecureSession.generateEphemeralKeyPair()
         val b = EphemeralSecureSession.generateEphemeralKeyPair()
