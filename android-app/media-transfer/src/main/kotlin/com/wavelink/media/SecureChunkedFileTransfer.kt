@@ -157,6 +157,10 @@ class SecureChunkedFileTransfer(
                 }
             }
         writeSecureFrame(output, session, byteArrayOf(TYPE_END.toByte()))
+        val completion = readSecureFrame(input, session)
+        require(completion.contentEquals(byteArrayOf(TYPE_COMPLETE.toByte()))) {
+            "Receiver did not confirm file integrity and finalization"
+        }
     }
 
     fun startReceiver(
@@ -343,6 +347,7 @@ class SecureChunkedFileTransfer(
         }
         Files.move(partial.toPath(), target.toPath())
         onFileComplete(target)
+        writeSecureFrame(output, session, byteArrayOf(TYPE_COMPLETE.toByte()))
         } finally {
             activeTransfers.remove(transferKey)
         }
@@ -400,6 +405,7 @@ class SecureChunkedFileTransfer(
         private const val TYPE_CHUNK = 2
         private const val TYPE_RESUME = 3
         private const val TYPE_END = 4
+        private const val TYPE_COMPLETE = 5
         private const val MIN_ENCRYPTED_FRAME_BYTES = 25
         private const val MAX_ENCRYPTED_FRAME_BYTES = MAX_CHUNK_SIZE_BYTES + 64 * 1024 + 24
     }
