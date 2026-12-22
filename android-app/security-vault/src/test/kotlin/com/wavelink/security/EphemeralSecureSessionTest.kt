@@ -62,6 +62,32 @@ class EphemeralSecureSessionTest {
     }
 
     @Test
+    fun datagramAuthenticationFailureDoesNotConsumeSequenceAndUsesSeparateKeys() {
+        val a = EphemeralSecureSession.generateEphemeralKeyPair()
+        val b = EphemeralSecureSession.generateEphemeralKeyPair()
+        val sender = EphemeralSecureSession.establish(a, b.publicKeyEncoded, true)
+        val receiver = EphemeralSecureSession.establish(b, a.publicKeyEncoded, false)
+        try {
+            val streamPacket = sender.encrypt(byteArrayOf(9, 8, 7))
+            assertThrows(javax.crypto.AEADBadTagException::class.java) {
+                receiver.decryptDatagram(streamPacket)
+            }
+
+            val datagram = sender.encryptDatagram(byteArrayOf(1, 3, 5))
+            val modified = datagram.copyOf().apply {
+                this[lastIndex] = (this[lastIndex].toInt() xor 1).toByte()
+            }
+            assertThrows(javax.crypto.AEADBadTagException::class.java) {
+                receiver.decryptDatagram(modified)
+            }
+            assertArrayEquals(byteArrayOf(1, 3, 5), receiver.decryptDatagram(datagram))
+        } finally {
+            sender.close()
+            receiver.close()
+        }
+    }
+
+    @Test
     fun datagramReplayWindowRejectsPacketsOlderThanSixtyFourSequences() {
         val a = EphemeralSecureSession.generateEphemeralKeyPair()
         val b = EphemeralSecureSession.generateEphemeralKeyPair()
