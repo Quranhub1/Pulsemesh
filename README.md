@@ -24,9 +24,11 @@ The dashboard's Wi-Fi call and direct peer media actions are intentionally unava
 
 ## Security foundations and limitations
 
-The `security-vault` module now contains an experimental ephemeral transport session using P-256 ECDH, HKDF-SHA256, and AES-256-GCM. It derives separate directional keys, authenticates packet sequence metadata, rejects replayed/out-of-order frames, and rejects modified ciphertext. Unit tests cover bidirectional encryption and tamper/replay rejection.
+The `security-vault` module contains an experimental ephemeral transport session using P-256 ECDH, HKDF-SHA256, and AES-256-GCM. It derives separate directional keys, authenticates packet sequence metadata, rejects replayed/out-of-order frames, and rejects modified ciphertext. Unit tests cover bidirectional encryption and tamper/replay rejection.
 
-**This primitive does not authenticate peer identities.** Exchanging its ephemeral public keys over BLE or an unauthenticated socket is vulnerable to a man-in-the-middle attack. Do not treat a session as trusted until the public keys are verified using a signed identity, a trusted key store, or an out-of-band fingerprint comparison. The primitive is not yet integrated into TCP file transfer, voice, or the app's peer UI.
+The module also provides signed ephemeral-key offers, SHA-256 identity fingerprints, and an Android Keystore-backed device signing identity. The app displays its local identity fingerprint for out-of-band comparison. A small trusted-peer registry persists fingerprints only when the caller explicitly invokes its user-confirmation method. Handshake tests cover pinned identity verification, role mismatch, modified keys, and an authenticated ECDH session.
+
+**These are security building blocks, not a finished pairing flow.** The app does not yet exchange signed offers with discovered peers, ask users to compare and approve remote fingerprints, or pass resulting sessions into TCP file transfer and voice. Do not mark a peer trusted based solely on a BLE advertisement or an unverified fingerprint.
 
 Additional limitations:
 
