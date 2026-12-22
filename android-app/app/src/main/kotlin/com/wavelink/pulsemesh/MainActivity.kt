@@ -187,13 +187,14 @@ class MainActivity : ComponentActivity() {
   if (secureReceiver != null) return
   runCatching {
    val identity = AndroidPeerIdentityStore().getOrCreate()
+   val pinnedFingerprint = trustedPeerFingerprint
    val receiver = SecureChunkedFileTransfer()
    receiver.startAuthenticatedReceiver(
     port = SECURE_FILE_PORT,
     outputDir = sharedDirectory,
     identityPrivateKey = identity.private,
     identityPublicKey = identity.public,
-    trustedFingerprintForClient = { trustedPeerFingerprint.takeIf { it.isNotBlank() } },
+    trustedFingerprintForClient = { pinnedFingerprint.takeIf { it.isNotBlank() } },
     onFileComplete = { file -> runOnUiThread { wifiStatus = "Received and verified: " + file.name } },
     onError = { error -> runOnUiThread { wifiStatus = "Secure receive rejected: " + (error.message ?: "transfer error") } }
    )
@@ -210,7 +211,8 @@ class MainActivity : ComponentActivity() {
 
  private fun sendSharedFile(file: File) {
   val host = wifiGroupOwnerAddress
-  if (host.isBlank() || isWifiGroupOwner || trustedPeerFingerprint.isBlank()) return
+  val expectedFingerprint = trustedPeerFingerprint
+  if (host.isBlank() || isWifiGroupOwner || expectedFingerprint.isBlank()) return
   lifecycleScope.launch {
    wifiStatus = "Authenticating peer and sending " + file.name
    val result = withContext(Dispatchers.IO) {
@@ -223,7 +225,7 @@ class MainActivity : ComponentActivity() {
        file = file,
        identityPrivateKey = identity.private,
        identityPublicKey = identity.public,
-       expectedFingerprint = trustedPeerFingerprint
+       expectedFingerprint = expectedFingerprint
       )
      }
     }
