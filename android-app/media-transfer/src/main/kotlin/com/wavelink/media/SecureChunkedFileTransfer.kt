@@ -119,7 +119,7 @@ class SecureChunkedFileTransfer(
             val digest = sha256(file)
             val metadata = ByteArrayOutputStream().also { bytes ->
                 DataOutputStream(bytes).use { data ->
-                    data.writeByte(TYPE_METADATA.toByte())
+                    data.writeByte(TYPE_METADATA)
                     data.writeShort(name.size)
                     data.write(name)
                     data.writeLong(total)
@@ -146,7 +146,7 @@ class SecureChunkedFileTransfer(
                     if (read <= 0) throw EOFException("Source file changed during transfer")
                     val chunk = ByteArrayOutputStream(read + 5).also { bytes ->
                         DataOutputStream(bytes).use { data ->
-                            data.writeByte(TYPE_CHUNK.toByte())
+                            data.writeByte(TYPE_CHUNK)
                             data.writeInt(read)
                             data.write(buffer, 0, read)
                         }
@@ -316,7 +316,7 @@ class SecureChunkedFileTransfer(
         val offset = if (existing <= total) existing else 0L
         val ack = ByteArrayOutputStream(9).also { bytes ->
             DataOutputStream(bytes).use { data ->
-                data.writeByte(TYPE_RESUME.toByte())
+                data.writeByte(TYPE_RESUME)
                 data.writeLong(offset)
             }
         }.toByteArray()
