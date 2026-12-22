@@ -86,9 +86,15 @@ object AuthenticatedPeerHandshake {
         isInitiator: Boolean
     ): EphemeralSecureSession {
         val ephemeral = EphemeralSecureSession.generateEphemeralKeyPair()
-        val localOffer = createOffer(
+        val offerObject = createOffer(
             identityPrivateKey, identityPublicKey, ephemeral, isInitiator
-        ).encode()
+        )
+        verifyOffer(
+            offerObject,
+            fingerprint(identityPublicKey),
+            expectedRemoteIsInitiator = isInitiator
+        )
+        val localOffer = offerObject.encode()
         val dataOutput = DataOutputStream(output)
         dataOutput.writeInt(localOffer.size)
         dataOutput.write(localOffer)
