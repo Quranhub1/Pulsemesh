@@ -53,6 +53,7 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
  private val discovered = mutableStateListOf<DiscoveredPeer>()
  private val wifiPeers = mutableStateListOf<WifiP2pDevice>()
+ private val trustedPeers = mutableStateListOf<Pair<String, String>>()
  private var wifiDirectController: WifiDirectController? = null
  private var wifiStatus by mutableStateOf("Wi-Fi Direct not started")
  private var wifiGroupOwnerAddress by mutableStateOf("")
@@ -84,6 +85,11 @@ class MainActivity : ComponentActivity() {
 
  override fun onCreate(savedInstanceState: Bundle?) {
   super.onCreate(savedInstanceState)
+  runCatching {
+   val registry = TrustedPeerRegistry(this)
+   trustedPeers.clear()
+   trustedPeers.addAll(registry.trustedFingerprints().map { it to (registry.trustedLabel(it) ?: it.take(12)) })
+  }
   runCatching { AndroidPeerIdentityStore().fingerprint() }
    .onSuccess { identityFingerprint = it }
    .onFailure { identityFingerprint = "Unavailable"; status = "Secure identity unavailable: " + (it.message ?: "Android Keystore error") }
@@ -107,6 +113,11 @@ class MainActivity : ComponentActivity() {
       OutlinedTextField(value = trustedFingerprintInput, onValueChange = { trustedFingerprintInput = it.trim() }, label = { Text("Peer SHA-256 fingerprint") }, singleLine = true)
       Button(onClick = { trustEnteredPeer() }, enabled = trustedFingerprintInput.matches(Regex("(?i)^[0-9a-f]{64}$")) && trustedPeerLabelInput.isNotBlank()) {
        Text("Trust fingerprint (after out-of-band verification)")
+      }
+      trustedPeers.forEach { (fingerprint, label) ->
+       Button(onClick = { trustedPeerFingerprint = fingerprint }) {
+        Text((if (trustedPeerFingerprint == fingerprint) "Selected: " else "Use trusted: ") + label)
+       }
       }
       Button(onClick = { filePicker.launch(arrayOf("*/*")) }) { Text("Choose files to share") }
       Button(onClick = { togglePortal() }) {
@@ -159,6 +170,9 @@ class MainActivity : ComponentActivity() {
    )
   }.onSuccess {
    trustedPeerFingerprint = trustedFingerprintInput.lowercase()
+   val existingIndex = trustedPeers.indexOfFirst { it.first == trustedPeerFingerprint }
+   val entry = trustedPeerFingerprint to trustedPeerLabelInput.trim()
+   if (existingIndex >= 0) trustedPeers[existingIndex] = entry else trustedPeers.add(entry)
    wifiStatus = "Trusted peer saved. Secure transfer is enabled only for this verified fingerprint."
    trustedFingerprintInput = ""
    trustedPeerLabelInput = ""
