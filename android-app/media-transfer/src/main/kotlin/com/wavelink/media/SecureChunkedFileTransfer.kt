@@ -107,8 +107,6 @@ class SecureChunkedFileTransfer(
         session: EphemeralSecureSession,
         onProgress: (sent: Long, total: Long) -> Unit
     ) {
-        require(host.isNotBlank())
-        require(port in 1..65535)
         require(file.isFile && file.canRead()) { "File is missing or unreadable" }
         val total = file.length()
         require(total <= maxFileSizeBytes) { "File exceeds configured maximum size" }
@@ -167,6 +165,46 @@ class SecureChunkedFileTransfer(
         sessionForClient: (clientIp: String) -> EphemeralSecureSession?,
         onFileComplete: (File) -> Unit,
         onError: (Exception) -> Unit = {}
+    ): Thread = startReceiverInternal(
+        port, outputDir, { clientIp, _ -> sessionForClient(clientIp) }, onFileComplete, onError
+    )
+
+    /**
+     * Accepts fingerprint-pinned signed ECDH on each accepted socket before reading any file
+     * protocol bytes. A null trusted fingerprint rejects that client without a plaintext path.
+     */
+    fun startAuthenticatedReceiver(
+        port: Int,
+        outputDir: File,
+        identityPrivateKey: PrivateKey,
+        identityPublicKey: PublicKey,
+        trustedFingerprintForClient: (clientIp: String) -> String?,
+        onFileComplete: (File) -> Unit,
+        onError: (Exception) -> Unit = {}
+    ): Thread = startReceiverInternal(
+        port,
+        outputDir,
+        { clientIp, socket ->
+            val fingerprint = trustedFingerprintForClient(clientIp)
+            if (fingerprint == null) null else AuthenticatedPeerHandshake.exchange(
+                socket.getInputStream(),
+                socket.getOutputStream(),
+                identityPrivateKey,
+                identityPublicKey,
+                fingerprint,
+                isInitiator = false
+            )
+        },
+        onFileComplete,
+        onError
+    )
+
+    private fun startReceiverInternal(
+        port: Int,
+        outputDir: File,
+        sessionForClient: (clientIp: String, socket: Socket) -> EphemeralSecureSession?,
+        onFileComplete: (File) -> Unit,
+        onError: (Exception) -> Unit
     ): Thread {
         require(port in 1..65535)
         require(outputDir.exists() || outputDir.mkdirs()) { "Could not create output directory" }
@@ -203,7 +241,7 @@ class SecureChunkedFileTransfer(
                                     socket.soTimeout = socketTimeoutMs
                                     socket.tcpNoDelay = true
                                     val ip = socket.inetAddress.hostAddress ?: "unknown"
-                                    session = sessionForClient(ip)
+                                    session = sessionForClient(ip, socket)
                                         ?: throw SecurityException("No authenticated session for $ip")
                                     receiveOne(socket, outputDir, session, onFileComplete)
                                 } catch (error: Exception) {
