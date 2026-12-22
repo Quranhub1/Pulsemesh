@@ -28,6 +28,15 @@ class EphemeralSecureSession private constructor(
     private val receiveNoncePrefix: ByteArray,
     private val sessionId: ByteArray
 ) : Closeable {
+    class EphemeralKeyPair internal constructor(
+        publicKeyEncoded: ByteArray,
+        internal val keyPair: KeyPair
+    ) {
+        private val encodedPublicKey = publicKeyEncoded.copyOf()
+        val publicKeyEncoded: ByteArray
+            get() = encodedPublicKey.copyOf()
+    }
+
     private var sendSequence = 0L
     private var receiveSequence = 0L
     private var closed = false
@@ -95,15 +104,6 @@ class EphemeralSecureSession private constructor(
         private const val GCM_TAG_BYTES = 16
         private const val KEY_BYTES = 32
         private const val NONCE_PREFIX_BYTES = 4
-
-        class EphemeralKeyPair internal constructor(
-            publicKeyEncoded: ByteArray,
-            internal val keyPair: KeyPair
-        ) {
-            private val encodedPublicKey = publicKeyEncoded.copyOf()
-            val publicKeyEncoded: ByteArray
-                get() = encodedPublicKey.copyOf()
-        }
 
         /** Generates a fresh P-256 ECDH key pair. Keep the returned object private to the handshake. */
         fun generateEphemeralKeyPair(): EphemeralKeyPair {
