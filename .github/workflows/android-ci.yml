@@ -25,7 +25,7 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Build and test
-        run: gradle :android-app:app:assembleDebug :shared-protocol:test :android-app:security-vault:testDebugUnitTest
+        run: gradle :android-app:app:assembleDebug :shared-protocol:test :android-app:security-vault:testDebugUnitTest :android-app:media-transfer:testDebugUnitTest
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
