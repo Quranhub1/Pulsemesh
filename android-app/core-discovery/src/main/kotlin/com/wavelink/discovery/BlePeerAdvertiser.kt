@@ -20,33 +20,17 @@ class BlePeerAdvertiser(
     private val onStarted: () -> Unit = {},
     private val onStartError: (Int) -> Unit = {}
 ) : AutoCloseable {
+
     @Volatile
-    private var startRequested = false
+    private var activeCallback: AdvertiseCallback? = null
 
     @Volatile
     private var advertising = false
 
-    private val callback = object : AdvertiseCallback() {
-        override fun onStartSuccess(settingsInEffect: AdvertiseSettings) {
-            if (startRequested) {
-                advertising = true
-                onStarted()
-            } else {
-                // A stop may race the asynchronous start callback.
-                runCatching { advertiser.stopAdvertising(this) }
-            }
-        }
-
-        override fun onStartFailure(errorCode: Int) {
-            startRequested = false
-            advertising = false
-            onStartError(errorCode)
-        }
-    }
-
     @Synchronized
     fun start(peerShortId: Int, capabilities: Int, batteryPercent: Int) {
-        if (startRequested) return
+        if (activeCallback != null) return
+
         val payload = BlePeerAdvertisement(peerShortId, capabilities, batteryPercent).toBytes()
         val settings = AdvertiseSettings.Builder()
             .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_BALANCED)
@@ -60,11 +44,32 @@ class BlePeerAdvertiser(
             .setIncludeTxPowerLevel(false)
             .build()
 
-        startRequested = true
+        // Each start gets its own callback. A late callback from a stopped advertising
+        // session must not mark a newer session as active.
+        val callback = object : AdvertiseCallback() {
+            override fun onStartSuccess(settingsInEffect: AdvertiseSettings) {
+                if (activeCallback === this) {
+                    advertising = true
+                    onStarted()
+                } else {
+                    runCatching { advertiser.stopAdvertising(this) }
+                }
+            }
+
+            override fun onStartFailure(errorCode: Int) {
+                if (activeCallback === this) {
+                    activeCallback = null
+                    advertising = false
+                    onStartError(errorCode)
+                }
+            }
+        }
+
+        activeCallback = callback
         try {
             advertiser.startAdvertising(settings, data, callback)
         } catch (error: Exception) {
-            startRequested = false
+            if (activeCallback === callback) activeCallback = null
             advertising = false
             throw error
         }
@@ -72,8 +77,8 @@ class BlePeerAdvertiser(
 
     @Synchronized
     fun stop() {
-        if (!startRequested) return
-        startRequested = false
+        val callback = activeCallback ?: return
+        activeCallback = null
         advertising = false
         advertiser.stopAdvertising(callback)
     }
