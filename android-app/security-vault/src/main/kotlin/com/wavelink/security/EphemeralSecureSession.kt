@@ -129,7 +129,7 @@ class EphemeralSecureSession private constructor(
             val distance = datagramHighestReceiveSequence - sequence
             require(distance < DATAGRAM_REPLAY_WINDOW_BITS) { "Datagram is outside the replay window" }
             val mask = 1L shl distance.toInt()
-            require(datagramReplayWindow and mask == 0L) { "Replayed datagram" }
+            require((datagramReplayWindow and mask) == 0L) { "Replayed datagram" }
         }
 
         val sequenceBytes = packet.copyOfRange(0, SEQUENCE_BYTES)
