@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
+import android.net.wifi.p2p.WifiP2pDevice
+import android.net.wifi.p2p.WifiP2pInfo
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
@@ -35,6 +38,7 @@ import com.wavelink.discovery.DiscoveredPeer
 import com.wavelink.media.LocalBrowserPortalServer
 import com.wavelink.protocol.MeshProtocol
 import com.wavelink.security.AndroidPeerIdentityStore
+import com.wavelink.security.TrustedPeerRegistry
 import com.wavelink.ui.MeshDashboardScreen
 import com.wavelink.ui.PeerUiItem
 import java.io.File
@@ -47,6 +51,12 @@ import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
  private val discovered = mutableStateListOf<DiscoveredPeer>()
+ private val wifiPeers = mutableStateListOf<WifiP2pDevice>()
+ private var wifiDirectController: WifiDirectController? = null
+ private var wifiStatus by mutableStateOf("Wi-Fi Direct not started")
+ private var wifiGroupOwnerAddress by mutableStateOf("")
+ private var trustedFingerprintInput by mutableStateOf("")
+ private var trustedPeerLabelInput by mutableStateOf("")
  private var status by mutableStateOf("Ready to discover nearby devices")
  private var identityFingerprint by mutableStateOf("Generating device identity…")
  private var scanner: BlePeerScanner? = null
@@ -60,6 +70,9 @@ class MainActivity : ComponentActivity() {
 
  private val permissionRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
   if (grants.values.all { it }) startBleScan() else status = "Bluetooth permissions were not granted"
+ }
+ private val wifiPermissionRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+  if (grants.values.all { it }) startWifiDirect() else wifiStatus = "Nearby Wi-Fi permission was not granted"
  }
  private val filePicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
   if (uris.isNotEmpty()) copySelectedFiles(uris)
@@ -78,6 +91,19 @@ class MainActivity : ComponentActivity() {
       Text(status, style = MaterialTheme.typography.bodyMedium)
       Text("Device identity fingerprint (verify with peers out of band): $identityFingerprint", style = MaterialTheme.typography.bodySmall)
       Button(onClick = { requestScanPermissions() }) { Text("Discover nearby devices") }
+      Button(onClick = { requestWifiDirectPermissions() }) { Text("Discover Wi-Fi Direct peers") }
+      Text(wifiStatus, style = MaterialTheme.typography.bodySmall)
+      if (wifiGroupOwnerAddress.isNotBlank()) Text("Wi-Fi Direct group owner: $wifiGroupOwnerAddress", style = MaterialTheme.typography.bodySmall)
+      wifiPeers.forEach { device ->
+       Button(onClick = { wifiDirectController?.connect(device) }) {
+        Text("Connect: " + (device.deviceName.ifBlank { device.deviceAddress }))
+       }
+      }
+      OutlinedTextField(value = trustedPeerLabelInput, onValueChange = { trustedPeerLabelInput = it }, label = { Text("Trusted peer label") }, singleLine = true)
+      OutlinedTextField(value = trustedFingerprintInput, onValueChange = { trustedFingerprintInput = it.trim() }, label = { Text("Peer SHA-256 fingerprint") }, singleLine = true)
+      Button(onClick = { trustEnteredPeer() }, enabled = trustedFingerprintInput.matches(Regex("(?i)^[0-9a-f]{64}$")) && trustedPeerLabelInput.isNotBlank()) {
+       Text("Trust fingerprint (after out-of-band verification)")
+      }
       Button(onClick = { filePicker.launch(arrayOf("*/*")) }) { Text("Choose files to share") }
       Button(onClick = { togglePortal() }) {
        Text(if (portalRunning) "Stop browser portal" else "Start browser portal")
@@ -96,6 +122,41 @@ class MainActivity : ComponentActivity() {
     }
    }
   }
+ }
+
+ private fun requestWifiDirectPermissions() {
+  val required = if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES) else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+  val missing = required.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+  if (missing.isEmpty()) startWifiDirect() else wifiPermissionRequest.launch(missing.toTypedArray())
+ }
+
+ private fun startWifiDirect() {
+  if (wifiDirectController == null) {
+   wifiDirectController = WifiDirectController(
+    this,
+    onPeersChanged = { peers -> runOnUiThread { wifiPeers.clear(); wifiPeers.addAll(peers) } },
+    onConnectionChanged = { info: WifiP2pInfo -> runOnUiThread {
+     wifiGroupOwnerAddress = if (info.groupFormed) info.groupOwnerAddress?.hostAddress.orEmpty() else ""
+     wifiStatus = if (info.groupFormed) "Wi-Fi Direct connected" else "Wi-Fi Direct not connected"
+    } },
+    onStatus = { message -> runOnUiThread { wifiStatus = message } }
+   )
+  }
+  runCatching { wifiDirectController?.start(); wifiDirectController?.discoverPeers() }
+   .onFailure { wifiStatus = it.message ?: "Could not start Wi-Fi Direct" }
+ }
+
+ private fun trustEnteredPeer() {
+  runCatching {
+   TrustedPeerRegistry(this).trustPeerAfterUserConfirmation(
+    trustedFingerprintInput,
+    trustedPeerLabelInput
+   )
+  }.onSuccess {
+   wifiStatus = "Trusted peer saved. Verify the fingerprint out of band before connecting securely."
+   trustedFingerprintInput = ""
+   trustedPeerLabelInput = ""
+  }.onFailure { wifiStatus = it.message ?: "Could not save trusted peer" }
  }
 
  private fun togglePortal() {
@@ -249,7 +310,13 @@ class MainActivity : ComponentActivity() {
 
  override fun onStart() {
   super.onStart()
+  if (wifiDirectController != null && hasWifiPermission()) runCatching { wifiDirectController?.start() }
   if (discoveryRequested && hasBluetoothPermissions()) startBleScan()
+ }
+
+ private fun hasWifiPermission(): Boolean {
+  val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.NEARBY_WIFI_DEVICES else Manifest.permission.ACCESS_FINE_LOCATION
+  return checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
  }
 
  private fun hasBluetoothPermissions(): Boolean {
@@ -266,6 +333,7 @@ class MainActivity : ComponentActivity() {
  }
 
  override fun onStop() {
+  wifiDirectController?.close()
   scanner?.stop()
   advertiser?.stop()
   peerExpiryJob?.cancel()
@@ -274,6 +342,8 @@ class MainActivity : ComponentActivity() {
  }
 
  override fun onDestroy() {
+  wifiDirectController?.close()
+  wifiDirectController = null
   scanner?.stop()
   scanner = null
   advertiser?.close()
