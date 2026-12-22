@@ -1,6 +1,7 @@
 package com.wavelink.media
 
 import com.wavelink.security.EphemeralSecureSession
+import com.wavelink.security.AuthenticatedPeerHandshake
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
@@ -16,6 +17,8 @@ import java.net.SocketException
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.security.MessageDigest
+import java.security.PrivateKey
+import java.security.PublicKey
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.ThreadFactory
@@ -54,17 +57,65 @@ class SecureChunkedFileTransfer(
     ) {
         require(host.isNotBlank())
         require(port in 1..65535)
+        Socket().use { socket ->
+            socket.connect(InetSocketAddress(host, port), socketTimeoutMs)
+            socket.soTimeout = socketTimeoutMs
+            socket.tcpNoDelay = true
+            sendConnectedFile(socket, file, session, onProgress)
+        }
+    }
+
+    /**
+     * Performs fingerprint-pinned signed ECDH on the same TCP connection, then transfers
+     * the file on that connection. [expectedFingerprint] must come from explicit out-of-band
+     * user verification; this method never learns or trusts a fingerprint from the network.
+     */
+    fun sendFileAuthenticated(
+        host: String,
+        port: Int,
+        file: File,
+        identityPrivateKey: PrivateKey,
+        identityPublicKey: PublicKey,
+        expectedFingerprint: String,
+        onProgress: (sent: Long, total: Long) -> Unit = { _, _ -> }
+    ) {
+        require(host.isNotBlank())
+        require(port in 1..65535)
+        Socket().use { socket ->
+            socket.connect(InetSocketAddress(host, port), socketTimeoutMs)
+            socket.soTimeout = socketTimeoutMs
+            socket.tcpNoDelay = true
+            val session = AuthenticatedPeerHandshake.exchange(
+                socket.getInputStream(),
+                socket.getOutputStream(),
+                identityPrivateKey,
+                identityPublicKey,
+                expectedFingerprint,
+                isInitiator = true
+            )
+            try {
+                sendConnectedFile(socket, file, session, onProgress)
+            } finally {
+                session.close()
+            }
+        }
+    }
+
+    private fun sendConnectedFile(
+        socket: Socket,
+        file: File,
+        session: EphemeralSecureSession,
+        onProgress: (sent: Long, total: Long) -> Unit
+    ) {
+        require(host.isNotBlank())
+        require(port in 1..65535)
         require(file.isFile && file.canRead()) { "File is missing or unreadable" }
         val total = file.length()
         require(total <= maxFileSizeBytes) { "File exceeds configured maximum size" }
         val name = file.name.toByteArray(StandardCharsets.UTF_8)
         require(name.isNotEmpty() && name.size <= MAX_FILENAME_BYTES) { "Filename is too long" }
 
-        Socket().use { socket ->
-            socket.connect(InetSocketAddress(host, port), socketTimeoutMs)
-            socket.soTimeout = socketTimeoutMs
-            socket.tcpNoDelay = true
-            val input = DataInputStream(socket.getInputStream())
+        val input = DataInputStream(socket.getInputStream())
             val output = DataOutputStream(socket.getOutputStream())
 
             val digest = sha256(file)
@@ -107,8 +158,7 @@ class SecureChunkedFileTransfer(
                     onProgress(sent, total)
                 }
             }
-            writeSecureFrame(output, session, byteArrayOf(TYPE_END.toByte()))
-        }
+        writeSecureFrame(output, session, byteArrayOf(TYPE_END.toByte()))
     }
 
     fun startReceiver(
