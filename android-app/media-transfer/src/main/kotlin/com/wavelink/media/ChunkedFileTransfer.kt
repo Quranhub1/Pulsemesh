@@ -10,6 +10,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
 import java.nio.charset.StandardCharsets
+import java.nio.file.Files
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.ThreadFactory
@@ -37,6 +38,7 @@ class ChunkedFileTransfer(
 ) : AutoCloseable {
 
     private val receiverSockets = ConcurrentHashMap<Int, ServerSocket>()
+    private val activeTransfers = ConcurrentHashMap.newKeySet<String>()
     private val workerCounter = AtomicInteger()
 
     init {
@@ -135,20 +137,21 @@ class ChunkedFileTransfer(
             "Output path is not a writable directory: ${outputDir.absolutePath}"
         }
 
-        val workers = Executors.newFixedThreadPool(maxConcurrentReceivers, ThreadFactory { task ->
-            Thread(task, "pulsemesh-file-worker-${workerCounter.incrementAndGet()}").apply {
-                isDaemon = true
-            }
-        })
-
+        // Bind and register before allocating the worker pool, so a failed bind or
+        // duplicate port cannot leak an executor.
         val server = ServerSocket()
         server.reuseAddress = false
         server.bind(InetSocketAddress(port))
         check(receiverSockets.putIfAbsent(port, server) == null) {
             server.close()
-            workers.shutdownNow()
             "A receiver is already running on port $port"
         }
+
+        val workers = Executors.newFixedThreadPool(maxConcurrentReceivers, ThreadFactory { task ->
+            Thread(task, "pulsemesh-file-worker-${workerCounter.incrementAndGet()}").apply {
+                isDaemon = true
+            }
+        })
 
         return Thread({
             try {
@@ -226,51 +229,59 @@ class ChunkedFileTransfer(
         require(targetFile.parentFile == outputDir.canonicalFile) {
             "Target file resolves outside the output directory"
         }
+        require(!targetFile.exists()) {
+            "A file with this name already exists: ${targetFile.name}"
+        }
 
         // Staging is kept separate from the final file. A same-name partial file can resume.
         val partialFile = File(outputDir, "$suppliedName.part").canonicalFile
         require(partialFile.parentFile == outputDir.canonicalFile) {
             "Partial file resolves outside the output directory"
         }
+        val transferKey = partialFile.path
+        check(activeTransfers.add(transferKey)) {
+            "A transfer for this filename is already in progress"
+        }
 
-        val existingBytes = if (partialFile.isFile) partialFile.length() else 0L
-        val resumeOffset = if (existingBytes <= totalBytes) existingBytes else 0L
+        try {
+            val existingBytes = if (partialFile.isFile) partialFile.length() else 0L
+            val resumeOffset = if (existingBytes <= totalBytes) existingBytes else 0L
 
-        out.writeLong(resumeOffset)
-        out.flush()
+            out.writeLong(resumeOffset)
+            out.flush()
 
-        RandomAccessFile(partialFile, "rw").use { raf ->
-            raf.setLength(resumeOffset)
-            raf.seek(resumeOffset)
-            var received = resumeOffset
+            RandomAccessFile(partialFile, "rw").use { raf ->
+                raf.setLength(resumeOffset)
+                raf.seek(resumeOffset)
+                var received = resumeOffset
 
-            while (received < totalBytes) {
-                val chunkLength = input.readInt()
-                require(chunkLength in 1..chunkSizeBytes) {
-                    "Invalid chunk length: $chunkLength"
+                while (received < totalBytes) {
+                    val chunkLength = input.readInt()
+                    require(chunkLength in 1..chunkSizeBytes) {
+                        "Invalid chunk length: $chunkLength"
+                    }
+                    require(chunkLength.toLong() <= totalBytes - received) {
+                        "Chunk exceeds declared file length"
+                    }
+
+                    val buffer = ByteArray(chunkLength)
+                    input.readFully(buffer)
+                    raf.write(buffer)
+                    received += chunkLength
                 }
-                require(chunkLength.toLong() <= totalBytes - received) {
-                    "Chunk exceeds declared file length"
-                }
 
-                val buffer = ByteArray(chunkLength)
-                input.readFully(buffer)
-                raf.write(buffer)
-                received += chunkLength
+                // Require the explicit terminator after exactly the declared number of bytes.
+                require(input.readInt() == 0) { "Missing transfer terminator" }
+                raf.fd.sync()
             }
 
-            // Require the explicit terminator after exactly the declared number of bytes.
-            require(input.readInt() == 0) { "Missing transfer terminator" }
-            raf.fd.sync()
+            // Files.move without REPLACE_EXISTING prevents a concurrent or pre-existing
+            // destination from being silently overwritten.
+            Files.move(partialFile.toPath(), targetFile.toPath())
+            onFileComplete(targetFile)
+        } finally {
+            activeTransfers.remove(transferKey)
         }
-
-        if (targetFile.exists()) {
-            require(targetFile.delete()) { "Could not replace existing file: ${targetFile.absolutePath}" }
-        }
-        require(partialFile.renameTo(targetFile)) {
-            "Could not finalize received file: ${targetFile.absolutePath}"
-        }
-        onFileComplete(targetFile)
     }
 
     override fun close() {

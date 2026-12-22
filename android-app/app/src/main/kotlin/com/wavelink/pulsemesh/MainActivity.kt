@@ -48,6 +48,7 @@ class MainActivity : ComponentActivity() {
  private var status by mutableStateOf("Ready to discover nearby devices")
  private var scanner: BlePeerScanner? = null
  private var advertiser: BlePeerAdvertiser? = null
+ private var discoveryRequested = false
  private val sharedDirectory by lazy { File(filesDir, "shared").apply { mkdirs() } }
  private val portal by lazy { LocalBrowserPortalServer(sharedDirectory) }
  private var portalRunning by mutableStateOf(false)
@@ -192,12 +193,15 @@ class MainActivity : ComponentActivity() {
  }
 
  private fun startBleScan() {
+  discoveryRequested = true
   val adapter = (getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
   if (adapter == null || !adapter.isEnabled) { status = "Bluetooth is unavailable or switched off"; return }
   val bleScanner = adapter.bluetoothLeScanner
   if (bleScanner == null) { status = "BLE scanning is not supported on this device"; return }
   runCatching {
    scanner?.stop()
+   advertiser?.close()
+   advertiser = null
    scanner = BlePeerScanner(bleScanner, onPeerDetected = { peer ->
     runOnUiThread {
      val index = discovered.indexOfFirst { it.deviceAddress == peer.deviceAddress }
@@ -224,6 +228,24 @@ class MainActivity : ComponentActivity() {
     status = "Scanning and advertising for nearby Pulsemesh devices…"
    }
   }.onFailure { status = it.message ?: "Could not start Bluetooth discovery" }
+ }
+
+ override fun onStart() {
+  super.onStart()
+  if (discoveryRequested && hasBluetoothPermissions()) startBleScan()
+ }
+
+ private fun hasBluetoothPermissions(): Boolean {
+  val required = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+   arrayOf(
+    Manifest.permission.BLUETOOTH_SCAN,
+    Manifest.permission.BLUETOOTH_CONNECT,
+    Manifest.permission.BLUETOOTH_ADVERTISE
+   )
+  } else {
+   arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+  }
+  return required.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
  }
 
  override fun onStop() {
