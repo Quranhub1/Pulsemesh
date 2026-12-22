@@ -15,6 +15,7 @@ import java.net.Socket
 import java.net.SocketException
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.ThreadFactory
@@ -35,6 +36,7 @@ class SecureChunkedFileTransfer(
 ) : Closeable {
     private val receiverSockets = ConcurrentHashMap<Int, ServerSocket>()
     private val workerCounter = AtomicInteger()
+    private val activeTransfers = ConcurrentHashMap.newKeySet<String>()
 
     init {
         require(chunkSizeBytes in 1..MAX_CHUNK_SIZE_BYTES)
@@ -65,12 +67,14 @@ class SecureChunkedFileTransfer(
             val input = DataInputStream(socket.getInputStream())
             val output = DataOutputStream(socket.getOutputStream())
 
+            val digest = sha256(file)
             val metadata = ByteArrayOutputStream().also { bytes ->
                 DataOutputStream(bytes).use { data ->
                     data.writeByte(TYPE_METADATA)
                     data.writeShort(name.size)
                     data.write(name)
                     data.writeLong(total)
+                    data.write(digest)
                 }
             }.toByteArray()
             writeSecureFrame(output, session, metadata)
@@ -196,13 +200,14 @@ class SecureChunkedFileTransfer(
             "Invalid secure filename length"
         }
         val nameBytes = ByteArray(nameLength).also(metadata::readFully)
-        require(metadata.available() == 8) { "Invalid secure metadata frame" }
+        require(metadata.available() == 40) { "Invalid secure metadata frame" }
         val name = String(nameBytes, StandardCharsets.UTF_8)
         require(name.isNotBlank() && name != "." && name != "..")
         require(name == File(name).name && !name.contains('/') && !name.contains('\\')) {
             "Path components are not allowed"
         }
         val total = metadata.readLong()
+        val expectedDigest = ByteArray(32).also(metadata::readFully)
         require(total in 0L..maxFileSizeBytes) { "Invalid or oversized file length" }
 
         val canonicalDir = outputDir.canonicalFile
@@ -211,7 +216,10 @@ class SecureChunkedFileTransfer(
         require(!target.exists()) { "A file with this name already exists" }
         val partial = File(outputDir, "$name.part").canonicalFile
         require(partial.parentFile == canonicalDir) { "Partial file escapes output directory" }
+        val transferKey = partial.path
+        check(activeTransfers.add(transferKey)) { "A transfer for this filename is already in progress" }
 
+        try {
         val existing = if (partial.isFile) partial.length() else 0L
         val offset = if (existing <= total) existing else 0L
         val ack = ByteArrayOutputStream(9).also { bytes ->
@@ -242,8 +250,27 @@ class SecureChunkedFileTransfer(
             require(end.contentEquals(byteArrayOf(TYPE_END))) { "Missing secure transfer terminator" }
             destination.fd.sync()
         }
+        require(MessageDigest.isEqual(sha256(partial), expectedDigest)) {
+            "Received file digest does not match the authenticated metadata"
+        }
         Files.move(partial.toPath(), target.toPath())
         onFileComplete(target)
+        } finally {
+            activeTransfers.remove(transferKey)
+        }
+    }
+
+    private fun sha256(file: File): ByteArray {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest()
     }
 
     private fun writeSecureFrame(
