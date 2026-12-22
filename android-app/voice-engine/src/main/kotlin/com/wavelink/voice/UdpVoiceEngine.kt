@@ -64,8 +64,37 @@ class UdpVoiceEngine(
         udpPort: Int = MeshProtocol.DEFAULT_VOICE_UDP_PORT,
         maxHops: Int = MeshProtocol.MAX_LIVE_VOICE_HOPS,
         onLocalHopExceeded: () -> Unit = {},
-        onError: (Exception) -> Unit = {},
-        secureSession: EphemeralSecureSession? = null
+        onError: (Exception) -> Unit = {}
+    ) {
+        startCallInternal(peerHost, peerShortId, udpPort, maxHops, onLocalHopExceeded, onError, null)
+    }
+
+    /** Starts a call using a session established by the fingerprint-pinned peer handshake. */
+    @SuppressLint("MissingPermission")
+    @Synchronized
+    fun startSecureCall(
+        peerHost: String,
+        peerShortId: Int,
+        secureSession: EphemeralSecureSession,
+        udpPort: Int = MeshProtocol.DEFAULT_VOICE_UDP_PORT,
+        maxHops: Int = MeshProtocol.MAX_LIVE_VOICE_HOPS,
+        onLocalHopExceeded: () -> Unit = {},
+        onError: (Exception) -> Unit = {}
+    ) {
+        startCallInternal(
+            peerHost, peerShortId, udpPort, maxHops, onLocalHopExceeded, onError, secureSession
+        )
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startCallInternal(
+        peerHost: String,
+        peerShortId: Int,
+        udpPort: Int,
+        maxHops: Int,
+        onLocalHopExceeded: () -> Unit,
+        onError: (Exception) -> Unit,
+        secureSession: EphemeralSecureSession?
     ) {
         if (maxHops !in 1..MeshProtocol.MAX_LIVE_VOICE_HOPS) {
             onLocalHopExceeded()
