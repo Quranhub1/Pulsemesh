@@ -36,6 +36,7 @@ import com.wavelink.discovery.BlePeerAdvertiser
 import com.wavelink.discovery.BlePeerScanner
 import com.wavelink.discovery.DiscoveredPeer
 import com.wavelink.media.LocalBrowserPortalServer
+import com.wavelink.media.SecureChunkedFileTransfer
 import com.wavelink.protocol.MeshProtocol
 import com.wavelink.security.AndroidPeerIdentityStore
 import com.wavelink.security.TrustedPeerRegistry
@@ -57,6 +58,9 @@ class MainActivity : ComponentActivity() {
  private var wifiGroupOwnerAddress by mutableStateOf("")
  private var trustedFingerprintInput by mutableStateOf("")
  private var trustedPeerLabelInput by mutableStateOf("")
+ private var trustedPeerFingerprint by mutableStateOf("")
+ private var isWifiGroupOwner by mutableStateOf(false)
+ private var secureReceiver: SecureChunkedFileTransfer? = null
  private var status by mutableStateOf("Ready to discover nearby devices")
  private var identityFingerprint by mutableStateOf("Generating device identity…")
  private var scanner: BlePeerScanner? = null
@@ -137,6 +141,7 @@ class MainActivity : ComponentActivity() {
     onPeersChanged = { peers -> runOnUiThread { wifiPeers.clear(); wifiPeers.addAll(peers) } },
     onConnectionChanged = { info: WifiP2pInfo -> runOnUiThread {
      wifiGroupOwnerAddress = if (info.groupFormed) info.groupOwnerAddress?.hostAddress.orEmpty() else ""
+     isWifiGroupOwner = info.groupFormed && info.isGroupOwner
      wifiStatus = if (info.groupFormed) "Wi-Fi Direct connected" else "Wi-Fi Direct not connected"
     } },
     onStatus = { message -> runOnUiThread { wifiStatus = message } }
@@ -153,10 +158,61 @@ class MainActivity : ComponentActivity() {
     trustedPeerLabelInput
    )
   }.onSuccess {
-   wifiStatus = "Trusted peer saved. Verify the fingerprint out of band before connecting securely."
+   trustedPeerFingerprint = trustedFingerprintInput.lowercase()
+   wifiStatus = "Trusted peer saved. Secure transfer is enabled only for this verified fingerprint."
    trustedFingerprintInput = ""
    trustedPeerLabelInput = ""
   }.onFailure { wifiStatus = it.message ?: "Could not save trusted peer" }
+ }
+
+ private fun startSecureReceive() {
+  if (!isWifiGroupOwner) {
+   wifiStatus = "Start the secure receiver on the Wi-Fi Direct group owner device"
+   return
+  }
+  if (secureReceiver != null) return
+  runCatching {
+   val identity = AndroidPeerIdentityStore().getOrCreate()
+   val receiver = SecureChunkedFileTransfer()
+   receiver.startAuthenticatedReceiver(
+    port = SECURE_FILE_PORT,
+    outputDir = sharedDirectory,
+    identityPrivateKey = identity.private,
+    identityPublicKey = identity.public,
+    trustedFingerprintForClient = { trustedPeerFingerprint.takeIf { it.isNotBlank() } },
+    onFileComplete = { file -> runOnUiThread { wifiStatus = "Received and verified: " + file.name } },
+    onError = { error -> runOnUiThread { wifiStatus = "Secure receive rejected: " + (error.message ?: "transfer error") } }
+   )
+   secureReceiver = receiver
+   wifiStatus = "Authenticated file receiver listening on port $SECURE_FILE_PORT"
+  }.onFailure { wifiStatus = it.message ?: "Could not start secure receiver" }
+ }
+
+ private fun sendSharedFile(file: File) {
+  val host = wifiGroupOwnerAddress
+  if (host.isBlank() || isWifiGroupOwner || trustedPeerFingerprint.isBlank()) return
+  lifecycleScope.launch {
+   wifiStatus = "Authenticating peer and sending " + file.name
+   val result = withContext(Dispatchers.IO) {
+    runCatching {
+     val identity = AndroidPeerIdentityStore().getOrCreate()
+     SecureChunkedFileTransfer().use { transfer ->
+      transfer.sendFileAuthenticated(
+       host = host,
+       port = SECURE_FILE_PORT,
+       file = file,
+       identityPrivateKey = identity.private,
+       identityPublicKey = identity.public,
+       expectedFingerprint = trustedPeerFingerprint
+      )
+     }
+    }
+   }
+   wifiStatus = result.fold(
+    { "Secure transfer sent and acknowledged: " + file.name },
+    { "Secure transfer failed: " + (it.message ?: "network error") }
+   )
+  }
  }
 
  private fun togglePortal() {
@@ -349,11 +405,14 @@ class MainActivity : ComponentActivity() {
   advertiser?.close()
   advertiser = null
   peerExpiryJob?.cancel()
+  secureReceiver?.close()
+  secureReceiver = null
   if (portalRunning) portal.close()
   super.onDestroy()
  }
 
  companion object {
   private const val PEER_STALE_AFTER_MS = 15_000L
+  private const val SECURE_FILE_PORT = 8988
  }
 }
