@@ -34,7 +34,7 @@ Additional limitations:
 
 - Wi-Fi Direct discovery and group-owner negotiation require application lifecycle orchestration.
 - The browser portal is read-only and uses a random per-session access token. The token is carried in the shared URL; anyone holding that URL can download the shared files. The portal uses plain HTTP, so the token and file contents are not encrypted in transit. Start it only on a trusted local network.
-- The TCP file-transfer protocol and UDP voice frames are not yet protected by the secure-session primitive.
+- The Wi-Fi TCP transport now exposes an encrypted single-frame send path and an optional server-side per-connection session provider. The caller must complete the signed, fingerprint-pinned handshake first and supply a fresh matching session for each TCP connection. The app does not yet orchestrate that handshake over the network or connect the transfer UI to it. The chunked file-transfer module and UDP voice frames are still not protected by the secure-session primitive.
 - The voice engine sends raw PCM and does not yet implement a production codec, jitter buffer, congestion control, or encrypted signaling.
 - A production release still needs authenticated identity binding, secure handshake confirmation, user consent for incoming files, background-service lifecycle handling, and device-to-device integration tests.
 
