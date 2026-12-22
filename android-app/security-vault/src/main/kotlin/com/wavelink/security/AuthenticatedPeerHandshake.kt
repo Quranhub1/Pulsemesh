@@ -1,6 +1,10 @@
 package com.wavelink.security
 
 import java.nio.ByteBuffer
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.InputStream
+import java.io.OutputStream
 import java.security.MessageDigest
 import java.security.PrivateKey
 import java.security.PublicKey
@@ -65,6 +69,43 @@ object AuthenticatedPeerHandshake {
             sign()
         }
         return Offer(identityBytes.copyOf(), ephemeralBytes.copyOf(), isInitiator, signature)
+    }
+
+    /**
+     * Exchanges signed ephemeral offers over an already-connected duplex stream and returns
+     * an authenticated session. Both peers write their offer before reading, so the exchange
+     * works symmetrically over TCP. The caller must still bind the resulting session to one
+     * transfer/connection lifecycle and close it when finished.
+     */
+    fun exchange(
+        input: InputStream,
+        output: OutputStream,
+        identityPrivateKey: PrivateKey,
+        identityPublicKey: PublicKey,
+        expectedFingerprint: String,
+        isInitiator: Boolean
+    ): EphemeralSecureSession {
+        val ephemeral = EphemeralSecureSession.generateEphemeralKeyPair()
+        val localOffer = createOffer(
+            identityPrivateKey, identityPublicKey, ephemeral, isInitiator
+        ).encode()
+        val dataOutput = DataOutputStream(output)
+        dataOutput.writeInt(localOffer.size)
+        dataOutput.write(localOffer)
+        dataOutput.flush()
+
+        val dataInput = DataInputStream(input)
+        val remoteLength = dataInput.readInt()
+        require(remoteLength in 11..MAX_OFFER_BYTES) { "Invalid remote handshake length" }
+        val remoteBytes = ByteArray(remoteLength)
+        dataInput.readFully(remoteBytes)
+        val remoteOffer = decode(remoteBytes)
+        val remoteEphemeral = verifyOffer(
+            remoteOffer,
+            expectedFingerprint,
+            expectedRemoteIsInitiator = !isInitiator
+        )
+        return EphemeralSecureSession.establish(ephemeral, remoteEphemeral, isInitiator)
     }
 
     /** Decodes a bounded wire offer. Cryptographic and trust checks happen in [verifyOffer]. */
