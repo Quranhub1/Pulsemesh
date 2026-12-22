@@ -6,9 +6,11 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -28,12 +30,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
+import com.wavelink.discovery.BlePeerAdvertiser
 import com.wavelink.discovery.BlePeerScanner
 import com.wavelink.discovery.DiscoveredPeer
 import com.wavelink.media.LocalBrowserPortalServer
+import com.wavelink.protocol.MeshProtocol
 import com.wavelink.ui.MeshDashboardScreen
 import com.wavelink.ui.PeerUiItem
 import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -42,6 +47,7 @@ class MainActivity : ComponentActivity() {
  private val discovered = mutableStateListOf<DiscoveredPeer>()
  private var status by mutableStateOf("Ready to discover nearby devices")
  private var scanner: BlePeerScanner? = null
+ private var advertiser: BlePeerAdvertiser? = null
  private val sharedDirectory by lazy { File(filesDir, "shared").apply { mkdirs() } }
  private val portal by lazy { LocalBrowserPortalServer(sharedDirectory) }
  private var portalRunning by mutableStateOf(false)
@@ -88,6 +94,7 @@ class MainActivity : ComponentActivity() {
    portal.stop()
    portalRunning = false
    portalAddress = ""
+   refreshAdvertisement()
    status = "Local browser portal stopped"
    return
   }
@@ -96,11 +103,30 @@ class MainActivity : ComponentActivity() {
    val addresses = portal.getLocalIpv4Addresses()
    portalAddress = addresses.joinToString("  •  ") { "http://$it:8080/?token=${portal.accessToken}" }.ifBlank { "Portal running; no LAN IPv4 address found" }
    portalRunning = true
+   refreshAdvertisement()
    status = "Portal active. Only share this address with trusted devices on your local network."
   }.onFailure {
    status = it.message ?: "Could not start the local browser portal"
    portalRunning = false
   }
+ }
+
+ private fun refreshAdvertisement() {
+  val current = advertiser ?: return
+  runCatching {
+   current.stop()
+   val battery = (getSystemService(Context.BATTERY_SERVICE) as BatteryManager)
+    .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 } ?: 0
+   val capabilities = (if (portalRunning) MeshProtocol.CAP_WEB_PORTAL or MeshProtocol.CAP_MEDIA_SHARE else 0)
+   current.start(localPeerShortId(), capabilities, battery)
+  }.onFailure {
+   status = "BLE advertising unavailable: " + (it.message ?: "permission or adapter error")
+  }
+ }
+
+ private fun localPeerShortId(): Int {
+  val androidId = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) ?: packageName
+  return UUID.nameUUIDFromBytes(androidId.toByteArray(Charsets.UTF_8)).mostSignificantBits.toInt()
  }
 
  private fun copySelectedFiles(uris: List<Uri>) {
@@ -141,6 +167,7 @@ class MainActivity : ComponentActivity() {
    } else {
     "Added ${result.first} file(s); ${result.second.size} could not be copied"
    }
+   refreshAdvertisement()
   }
  }
 
@@ -155,7 +182,11 @@ class MainActivity : ComponentActivity() {
  }
 
  private fun requestScanPermissions() {
-  val required = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT) else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+  val required = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) arrayOf(
+   Manifest.permission.BLUETOOTH_SCAN,
+   Manifest.permission.BLUETOOTH_CONNECT,
+   Manifest.permission.BLUETOOTH_ADVERTISE
+  ) else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
   val missing = required.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
   if (missing.isEmpty()) startBleScan() else permissionRequest.launch(missing.toTypedArray())
  }
@@ -174,14 +205,38 @@ class MainActivity : ComponentActivity() {
      status = "Discovering • " + discovered.size + " device(s) found"
     }
    }, onScanError = { code -> runOnUiThread { status = "BLE scan failed (code " + code + ")" } }).also { it.start() }
-   status = "Scanning for nearby Pulsemesh devices…"
+
+   val bleAdvertiser = adapter.bluetoothLeAdvertiser
+   if (bleAdvertiser == null) {
+    status = "Scanning; this device does not support BLE advertising"
+   } else {
+    advertiser?.stop()
+    advertiser = BlePeerAdvertiser(
+     bleAdvertiser,
+     onStarted = { runOnUiThread { status = "Discovering and advertising • " + discovered.size + " device(s) found" } },
+     onStartError = { code -> runOnUiThread { status = "BLE advertising failed (code " + code + ")" } }
+    ).also {
+     val battery = (getSystemService(Context.BATTERY_SERVICE) as BatteryManager)
+      .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { value -> value in 0..100 } ?: 0
+     val capabilities = if (portalRunning) MeshProtocol.CAP_WEB_PORTAL or MeshProtocol.CAP_MEDIA_SHARE else 0
+     it.start(localPeerShortId(), capabilities, battery)
+    }
+    status = "Scanning and advertising for nearby Pulsemesh devices…"
+   }
   }.onFailure { status = it.message ?: "Could not start Bluetooth discovery" }
  }
 
- override fun onStop() { scanner?.stop(); super.onStop() }
+ override fun onStop() {
+  scanner?.stop()
+  advertiser?.stop()
+  super.onStop()
+ }
+
  override fun onDestroy() {
   scanner?.stop()
   scanner = null
+  advertiser?.close()
+  advertiser = null
   if (portalRunning) portal.close()
   super.onDestroy()
  }
