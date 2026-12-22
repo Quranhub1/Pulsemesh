@@ -39,6 +39,8 @@ import com.wavelink.ui.MeshDashboardScreen
 import com.wavelink.ui.PeerUiItem
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -49,6 +51,7 @@ class MainActivity : ComponentActivity() {
  private var scanner: BlePeerScanner? = null
  private var advertiser: BlePeerAdvertiser? = null
  private var discoveryRequested = false
+ private var peerExpiryJob: Job? = null
  private val sharedDirectory by lazy { File(filesDir, "shared").apply { mkdirs() } }
  private val portal by lazy { LocalBrowserPortalServer(sharedDirectory) }
  private var portalRunning by mutableStateOf(false)
@@ -78,7 +81,7 @@ class MainActivity : ComponentActivity() {
       MeshDashboardScreen(
        modifier = Modifier.weight(1f),
        peers = discovered.map { peer ->
-        PeerUiItem("Pulsemesh " + peer.peerShortId.toUInt().toString(16).takeLast(6), peer.peerShortId.toUInt().toString(16), peer.batteryPercent, peer.recommendedRole().name.lowercase().replace('_', ' '))
+        PeerUiItem(peer.deviceAddress, "Pulsemesh " + peer.peerShortId.toUInt().toString(16).takeLast(6), peer.peerShortId.toUInt().toString(16), peer.batteryPercent, peer.recommendedRole().name.lowercase().replace('_', ' '), peer.rssi)
        },
        relayCacheMb = 0.0,
        onStartCall = { status = "Voice calling requires an authenticated peer session; this is not connected yet." },
@@ -210,6 +213,15 @@ class MainActivity : ComponentActivity() {
     }
    }, onScanError = { code -> runOnUiThread { status = "BLE scan failed (code " + code + ")" } }).also { it.start() }
 
+   peerExpiryJob?.cancel()
+   peerExpiryJob = lifecycleScope.launch {
+    while (true) {
+     delay(5_000)
+     val cutoff = System.currentTimeMillis() - PEER_STALE_AFTER_MS
+     discovered.removeAll { it.lastSeenEpochMs < cutoff }
+    }
+   }
+
    val bleAdvertiser = adapter.bluetoothLeAdvertiser
    if (bleAdvertiser == null) {
     status = "Scanning; this device does not support BLE advertising"
@@ -251,6 +263,8 @@ class MainActivity : ComponentActivity() {
  override fun onStop() {
   scanner?.stop()
   advertiser?.stop()
+  peerExpiryJob?.cancel()
+  peerExpiryJob = null
   super.onStop()
  }
 
@@ -259,7 +273,12 @@ class MainActivity : ComponentActivity() {
   scanner = null
   advertiser?.close()
   advertiser = null
+  peerExpiryJob?.cancel()
   if (portalRunning) portal.close()
   super.onDestroy()
+ }
+
+ companion object {
+  private const val PEER_STALE_AFTER_MS = 15_000L
  }
 }
