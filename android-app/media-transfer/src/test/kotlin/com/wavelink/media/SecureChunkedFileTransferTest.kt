@@ -1,12 +1,16 @@
 package com.wavelink.media
 
 import com.wavelink.security.EphemeralSecureSession
+import com.wavelink.security.AuthenticatedPeerHandshake
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.net.ServerSocket
 import java.nio.file.Files
+import java.security.KeyPair
+import java.security.KeyPairGenerator
+import java.security.spec.ECGenParameterSpec
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -20,6 +24,11 @@ class SecureChunkedFileTransferTest {
     }
 
     private fun freePort(): Int = ServerSocket(0).use { it.localPort }
+
+    private fun identity(): KeyPair =
+        KeyPairGenerator.getInstance("EC").apply {
+            initialize(ECGenParameterSpec("secp256r1"))
+        }.generateKeyPair()
 
     @Test
     fun encryptsMetadataResumeChunksAndTerminatorEndToEnd() {
@@ -60,6 +69,57 @@ class SecureChunkedFileTransferTest {
             assertTrue(!File(destinationDir, "payload.bin.part").exists())
         } finally {
             senderSession.close()
+            receiver.close()
+            sender.close()
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun authenticatesPeerAndTransfersOnTheSameSocket() {
+        val root = Files.createTempDirectory("pulsemesh-authenticated-transfer").toFile()
+        val destinationDir = File(root, "received").apply { mkdirs() }
+        val source = File(root, "source.bin")
+        val expected = ByteArray(97_531) { index -> (index * 17).toByte() }
+        source.writeBytes(expected)
+        val senderIdentity = identity()
+        val receiverIdentity = identity()
+        val port = freePort()
+        val completed = CountDownLatch(1)
+        val errors = AtomicReference<Exception?>()
+        val received = AtomicReference<File?>()
+        val receiver = SecureChunkedFileTransfer(chunkSizeBytes = 4096)
+        val sender = SecureChunkedFileTransfer(chunkSizeBytes = 4096)
+        try {
+            receiver.startAuthenticatedReceiver(
+                port = port,
+                outputDir = destinationDir,
+                identityPrivateKey = receiverIdentity.private,
+                identityPublicKey = receiverIdentity.public,
+                trustedFingerprintForClient = {
+                    AuthenticatedPeerHandshake.fingerprint(senderIdentity.public)
+                },
+                onFileComplete = {
+                    received.set(it)
+                    completed.countDown()
+                },
+                onError = {
+                    errors.compareAndSet(null, it)
+                    completed.countDown()
+                }
+            )
+            sender.sendFileAuthenticated(
+                host = "127.0.0.1",
+                port = port,
+                file = source,
+                identityPrivateKey = senderIdentity.private,
+                identityPublicKey = senderIdentity.public,
+                expectedFingerprint = AuthenticatedPeerHandshake.fingerprint(receiverIdentity.public)
+            )
+            assertTrue("Authenticated transfer did not complete", completed.await(10, TimeUnit.SECONDS))
+            errors.get()?.let { throw AssertionError("Authenticated transfer failed", it) }
+            assertArrayEquals(expected, received.get()!!.readBytes())
+        } finally {
             receiver.close()
             sender.close()
             root.deleteRecursively()
