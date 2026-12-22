@@ -5,6 +5,7 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.os.ParcelUuid
+import com.wavelink.protocol.BlePeerAdvertisement
 import com.wavelink.protocol.MeshProtocol
 import java.util.UUID
 
@@ -15,13 +16,8 @@ import java.util.UUID
  * current network topology, thermal state, and local battery state.
  */
 enum class NodeRole {
-    /** Suitable for hosting a Wi-Fi Direct group or forwarding traffic when needed. */
     RELAY_HOST,
-
-    /** Participates in normal peer-to-peer communication. */
     STANDARD,
-
-    /** Conserves power and avoids hosting or forwarding duties. */
     LEAF_ONLY
 }
 
@@ -47,16 +43,9 @@ data class DiscoveredPeer(
 
 /**
  * Scans BLE advertisements for the Pulsemesh service UUID and decodes its service data.
+ * The scanner does not connect to peers or authenticate their advertised identity.
  *
- * Service-data payload layout (network byte order):
- * - bytes 0..3: peer short ID (signed 32-bit integer representation)
- * - bytes 4..5: capability bitmask (unsigned 16-bit integer)
- * - byte 6: battery percentage (0..100)
- *
- * The scanner does not connect to peers. It only discovers and reports advertisements.
- *
- * The caller is responsible for checking/requesting the Android Bluetooth scan permissions
- * appropriate to the device OS before calling [start].
+ * The caller is responsible for checking/requesting Android Bluetooth scan permissions.
  */
 class BlePeerScanner(
     private val scanner: BluetoothLeScanner,
@@ -71,28 +60,15 @@ class BlePeerScanner(
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             val record = result.scanRecord ?: return
             val payload = record.getServiceData(ParcelUuid(serviceUuid)) ?: return
-
-            // The defined service-data structure is exactly 7 bytes. Ignore truncated data.
-            if (payload.size < SERVICE_DATA_MIN_SIZE) return
-
-            val shortId = ((payload[0].toInt() and 0xFF) shl 24) or
-                ((payload[1].toInt() and 0xFF) shl 16) or
-                ((payload[2].toInt() and 0xFF) shl 8) or
-                (payload[3].toInt() and 0xFF)
-
-            val capabilities = ((payload[4].toInt() and 0xFF) shl 8) or
-                (payload[5].toInt() and 0xFF)
-
-            val battery = payload[6].toInt() and 0xFF
-            if (battery !in 0..100) return
+            val advertisement = BlePeerAdvertisement.fromBytes(payload) ?: return
 
             onPeerDetected(
                 DiscoveredPeer(
-                    peerShortId = shortId,
+                    peerShortId = advertisement.peerShortId,
                     deviceAddress = result.device.address,
                     rssi = result.rssi,
-                    capabilities = capabilities,
-                    batteryPercent = battery,
+                    capabilities = advertisement.capabilities,
+                    batteryPercent = advertisement.batteryPercent,
                     lastSeenEpochMs = System.currentTimeMillis()
                 )
             )
@@ -104,29 +80,19 @@ class BlePeerScanner(
         }
     }
 
-    /**
-     * Starts BLE discovery. Calling this while already scanning has no effect.
-     *
-     * [lowPowerMode] selects Android's low-power scan mode; otherwise balanced mode is used.
-     * A [SecurityException] is intentionally allowed to propagate so the application layer
-     * can handle missing/revoked Bluetooth permissions.
-     */
     @Synchronized
     fun start(lowPowerMode: Boolean = false) {
         if (isScanning) return
-
         val settings = ScanSettings.Builder()
             .setScanMode(
                 if (lowPowerMode) ScanSettings.SCAN_MODE_LOW_POWER
                 else ScanSettings.SCAN_MODE_BALANCED
             )
             .build()
-
         scanner.startScan(null, settings, scanCallback)
         isScanning = true
     }
 
-    /** Stops BLE discovery. Calling this while stopped has no effect. */
     @Synchronized
     fun stop() {
         if (!isScanning) return
@@ -137,7 +103,5 @@ class BlePeerScanner(
     companion object {
         val DEFAULT_SERVICE_UUID: UUID =
             UUID.fromString("0000FE00-0000-1000-8000-00805F9B34FB")
-
-        const val SERVICE_DATA_MIN_SIZE: Int = 7
     }
 }
