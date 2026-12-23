@@ -6,9 +6,13 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
+import android.net.wifi.p2p.WifiP2pDevice
+import android.net.wifi.p2p.WifiP2pInfo
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -16,9 +20,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.weight
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
@@ -28,20 +32,42 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
+import com.wavelink.discovery.BlePeerAdvertiser
 import com.wavelink.discovery.BlePeerScanner
 import com.wavelink.discovery.DiscoveredPeer
 import com.wavelink.media.LocalBrowserPortalServer
+import com.wavelink.media.SecureChunkedFileTransfer
+import com.wavelink.protocol.MeshProtocol
+import com.wavelink.security.AndroidPeerIdentityStore
+import com.wavelink.security.TrustedPeerRegistry
 import com.wavelink.ui.MeshDashboardScreen
 import com.wavelink.ui.PeerUiItem
 import java.io.File
+import java.util.UUID
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
  private val discovered = mutableStateListOf<DiscoveredPeer>()
+ private val wifiPeers = mutableStateListOf<WifiP2pDevice>()
+ private val trustedPeers = mutableStateListOf<Pair<String, String>>()
+ private var wifiDirectController: WifiDirectController? = null
+ private var wifiStatus by mutableStateOf("Wi-Fi Direct not started")
+ private var wifiGroupOwnerAddress by mutableStateOf("")
+ private var trustedFingerprintInput by mutableStateOf("")
+ private var trustedPeerLabelInput by mutableStateOf("")
+ private var trustedPeerFingerprint by mutableStateOf("")
+ private var isWifiGroupOwner by mutableStateOf(false)
+ private var secureReceiver: SecureChunkedFileTransfer? = null
  private var status by mutableStateOf("Ready to discover nearby devices")
+ private var identityFingerprint by mutableStateOf("Generating device identity…")
  private var scanner: BlePeerScanner? = null
+ private var advertiser: BlePeerAdvertiser? = null
+ private var discoveryRequested = false
+ private var peerExpiryJob: Job? = null
  private val sharedDirectory by lazy { File(filesDir, "shared").apply { mkdirs() } }
  private val portal by lazy { LocalBrowserPortalServer(sharedDirectory) }
  private var portalRunning by mutableStateOf(false)
@@ -50,19 +76,49 @@ class MainActivity : ComponentActivity() {
  private val permissionRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
   if (grants.values.all { it }) startBleScan() else status = "Bluetooth permissions were not granted"
  }
+ private val wifiPermissionRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+  if (grants.values.all { it }) startWifiDirect() else wifiStatus = "Nearby Wi-Fi permission was not granted"
+ }
  private val filePicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
   if (uris.isNotEmpty()) copySelectedFiles(uris)
  }
 
  override fun onCreate(savedInstanceState: Bundle?) {
   super.onCreate(savedInstanceState)
+  runCatching {
+   val registry = TrustedPeerRegistry(this)
+   trustedPeers.clear()
+   trustedPeers.addAll(registry.trustedFingerprints().map { it to (registry.trustedLabel(it) ?: it.take(12)) })
+  }
+  runCatching { AndroidPeerIdentityStore().fingerprint() }
+   .onSuccess { identityFingerprint = it }
+   .onFailure { identityFingerprint = "Unavailable"; status = "Secure identity unavailable: " + (it.message ?: "Android Keystore error") }
   setContent {
    MaterialTheme {
     Surface(Modifier.fillMaxSize()) {
      Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
       Text("PULSEMESH", style = MaterialTheme.typography.headlineMedium)
       Text(status, style = MaterialTheme.typography.bodyMedium)
+      Text("Device identity fingerprint (verify with peers out of band): $identityFingerprint", style = MaterialTheme.typography.bodySmall)
       Button(onClick = { requestScanPermissions() }) { Text("Discover nearby devices") }
+      Button(onClick = { requestWifiDirectPermissions() }) { Text("Discover Wi-Fi Direct peers") }
+      Text(wifiStatus, style = MaterialTheme.typography.bodySmall)
+      if (wifiGroupOwnerAddress.isNotBlank()) Text("Wi-Fi Direct group owner: $wifiGroupOwnerAddress", style = MaterialTheme.typography.bodySmall)
+      wifiPeers.forEach { device ->
+       Button(onClick = { wifiDirectController?.connect(device) }) {
+        Text("Connect: " + (device.deviceName.ifBlank { device.deviceAddress }))
+       }
+      }
+      OutlinedTextField(value = trustedPeerLabelInput, onValueChange = { trustedPeerLabelInput = it }, label = { Text("Trusted peer label") }, singleLine = true)
+      OutlinedTextField(value = trustedFingerprintInput, onValueChange = { trustedFingerprintInput = it.trim() }, label = { Text("Peer SHA-256 fingerprint") }, singleLine = true)
+      Button(onClick = { trustEnteredPeer() }, enabled = trustedFingerprintInput.matches(Regex("(?i)^[0-9a-f]{64}$")) && trustedPeerLabelInput.isNotBlank()) {
+       Text("Trust fingerprint (after out-of-band verification)")
+      }
+      trustedPeers.forEach { (fingerprint, label) ->
+       Button(onClick = { trustedPeerFingerprint = fingerprint }) {
+        Text((if (trustedPeerFingerprint == fingerprint) "Selected: " else "Use trusted: ") + label)
+       }
+      }
       Button(onClick = { filePicker.launch(arrayOf("*/*")) }) { Text("Choose files to share") }
       Button(onClick = { togglePortal() }) {
        Text(if (portalRunning) "Stop browser portal" else "Start browser portal")
@@ -71,7 +127,7 @@ class MainActivity : ComponentActivity() {
       MeshDashboardScreen(
        modifier = Modifier.weight(1f),
        peers = discovered.map { peer ->
-        PeerUiItem("Pulsemesh " + peer.peerShortId.toUInt().toString(16).takeLast(6), peer.peerShortId.toUInt().toString(16), peer.batteryPercent, peer.recommendedRole().name.lowercase().replace('_', ' '))
+        PeerUiItem(peer.deviceAddress, "Pulsemesh " + peer.peerShortId.toUInt().toString(16).takeLast(6), peer.peerShortId.toUInt().toString(16), peer.batteryPercent, peer.recommendedRole().name.lowercase().replace('_', ' '), peer.rssi)
        },
        relayCacheMb = 0.0,
        onStartCall = { status = "Voice calling requires an authenticated peer session; this is not connected yet." },
@@ -83,11 +139,110 @@ class MainActivity : ComponentActivity() {
   }
  }
 
+ private fun requestWifiDirectPermissions() {
+  val required = if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES) else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+  val missing = required.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+  if (missing.isEmpty()) startWifiDirect() else wifiPermissionRequest.launch(missing.toTypedArray())
+ }
+
+ private fun startWifiDirect() {
+  if (wifiDirectController == null) {
+   wifiDirectController = WifiDirectController(
+    this,
+    onPeersChanged = { peers -> runOnUiThread { wifiPeers.clear(); wifiPeers.addAll(peers) } },
+    onConnectionChanged = { info: WifiP2pInfo -> runOnUiThread {
+     wifiGroupOwnerAddress = if (info.groupFormed) info.groupOwnerAddress?.hostAddress.orEmpty() else ""
+     isWifiGroupOwner = info.groupFormed && info.isGroupOwner
+     wifiStatus = if (info.groupFormed) "Wi-Fi Direct connected" else "Wi-Fi Direct not connected"
+    } },
+    onStatus = { message -> runOnUiThread { wifiStatus = message } }
+   )
+  }
+  runCatching { wifiDirectController?.start(); wifiDirectController?.discoverPeers() }
+   .onFailure { wifiStatus = it.message ?: "Could not start Wi-Fi Direct" }
+ }
+
+ private fun trustEnteredPeer() {
+  runCatching {
+   TrustedPeerRegistry(this).trustPeerAfterUserConfirmation(
+    trustedFingerprintInput,
+    trustedPeerLabelInput
+   )
+  }.onSuccess {
+   trustedPeerFingerprint = trustedFingerprintInput.lowercase()
+   val existingIndex = trustedPeers.indexOfFirst { it.first == trustedPeerFingerprint }
+   val entry = trustedPeerFingerprint to trustedPeerLabelInput.trim()
+   if (existingIndex >= 0) trustedPeers[existingIndex] = entry else trustedPeers.add(entry)
+   wifiStatus = "Trusted peer saved. Secure transfer is enabled only for this verified fingerprint."
+   trustedFingerprintInput = ""
+   trustedPeerLabelInput = ""
+  }.onFailure { wifiStatus = it.message ?: "Could not save trusted peer" }
+ }
+
+ private fun startSecureReceive() {
+  if (!isWifiGroupOwner) {
+   wifiStatus = "Start the secure receiver on the Wi-Fi Direct group owner device"
+   return
+  }
+  if (secureReceiver != null) return
+  runCatching {
+   val identity = AndroidPeerIdentityStore().getOrCreate()
+   val pinnedFingerprint = trustedPeerFingerprint
+   val receiver = SecureChunkedFileTransfer()
+   receiver.startAuthenticatedReceiver(
+    port = SECURE_FILE_PORT,
+    outputDir = sharedDirectory,
+    identityPrivateKey = identity.private,
+    identityPublicKey = identity.public,
+    trustedFingerprintForClient = { pinnedFingerprint.takeIf { it.isNotBlank() } },
+    onFileComplete = { file -> runOnUiThread { wifiStatus = "Received and verified: " + file.name } },
+    onError = { error -> runOnUiThread { wifiStatus = "Secure receive rejected: " + (error.message ?: "transfer error") } }
+   )
+   secureReceiver = receiver
+   wifiStatus = "Authenticated file receiver listening on port $SECURE_FILE_PORT"
+  }.onFailure { wifiStatus = it.message ?: "Could not start secure receiver" }
+ }
+
+ private fun stopSecureReceive() {
+  secureReceiver?.close()
+  secureReceiver = null
+  wifiStatus = "Authenticated file receiver stopped"
+ }
+
+ private fun sendSharedFile(file: File) {
+  val host = wifiGroupOwnerAddress
+  val expectedFingerprint = trustedPeerFingerprint
+  if (host.isBlank() || isWifiGroupOwner || expectedFingerprint.isBlank()) return
+  lifecycleScope.launch {
+   wifiStatus = "Authenticating peer and sending " + file.name
+   val result = withContext(Dispatchers.IO) {
+    runCatching {
+     val identity = AndroidPeerIdentityStore().getOrCreate()
+     SecureChunkedFileTransfer().use { transfer ->
+      transfer.sendFileAuthenticated(
+       host = host,
+       port = SECURE_FILE_PORT,
+       file = file,
+       identityPrivateKey = identity.private,
+       identityPublicKey = identity.public,
+       expectedFingerprint = expectedFingerprint
+      )
+     }
+    }
+   }
+   wifiStatus = result.fold(
+    { "Secure transfer sent and acknowledged: " + file.name },
+    { "Secure transfer failed: " + (it.message ?: "network error") }
+   )
+  }
+ }
+
  private fun togglePortal() {
   if (portalRunning) {
    portal.stop()
    portalRunning = false
    portalAddress = ""
+   refreshAdvertisement()
    status = "Local browser portal stopped"
    return
   }
@@ -96,11 +251,30 @@ class MainActivity : ComponentActivity() {
    val addresses = portal.getLocalIpv4Addresses()
    portalAddress = addresses.joinToString("  •  ") { "http://$it:8080/?token=${portal.accessToken}" }.ifBlank { "Portal running; no LAN IPv4 address found" }
    portalRunning = true
+   refreshAdvertisement()
    status = "Portal active. Only share this address with trusted devices on your local network."
   }.onFailure {
    status = it.message ?: "Could not start the local browser portal"
    portalRunning = false
   }
+ }
+
+ private fun refreshAdvertisement() {
+  val current = advertiser ?: return
+  runCatching {
+   current.stop()
+   val battery = (getSystemService(Context.BATTERY_SERVICE) as BatteryManager)
+    .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 } ?: 0
+   val capabilities = (if (portalRunning) MeshProtocol.CAP_WEB_PORTAL or MeshProtocol.CAP_MEDIA_SHARE else 0)
+   current.start(localPeerShortId(), capabilities, battery)
+  }.onFailure {
+   status = "BLE advertising unavailable: " + (it.message ?: "permission or adapter error")
+  }
+ }
+
+ private fun localPeerShortId(): Int {
+  val androidId = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) ?: packageName
+  return UUID.nameUUIDFromBytes(androidId.toByteArray(Charsets.UTF_8)).mostSignificantBits.toInt()
  }
 
  private fun copySelectedFiles(uris: List<Uri>) {
@@ -141,6 +315,7 @@ class MainActivity : ComponentActivity() {
    } else {
     "Added ${result.first} file(s); ${result.second.size} could not be copied"
    }
+   refreshAdvertisement()
   }
  }
 
@@ -155,18 +330,25 @@ class MainActivity : ComponentActivity() {
  }
 
  private fun requestScanPermissions() {
-  val required = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT) else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+  val required = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) arrayOf(
+   Manifest.permission.BLUETOOTH_SCAN,
+   Manifest.permission.BLUETOOTH_CONNECT,
+   Manifest.permission.BLUETOOTH_ADVERTISE
+  ) else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
   val missing = required.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
   if (missing.isEmpty()) startBleScan() else permissionRequest.launch(missing.toTypedArray())
  }
 
  private fun startBleScan() {
+  discoveryRequested = true
   val adapter = (getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
   if (adapter == null || !adapter.isEnabled) { status = "Bluetooth is unavailable or switched off"; return }
   val bleScanner = adapter.bluetoothLeScanner
   if (bleScanner == null) { status = "BLE scanning is not supported on this device"; return }
   runCatching {
    scanner?.stop()
+   advertiser?.close()
+   advertiser = null
    scanner = BlePeerScanner(bleScanner, onPeerDetected = { peer ->
     runOnUiThread {
      val index = discovered.indexOfFirst { it.deviceAddress == peer.deviceAddress }
@@ -174,15 +356,85 @@ class MainActivity : ComponentActivity() {
      status = "Discovering • " + discovered.size + " device(s) found"
     }
    }, onScanError = { code -> runOnUiThread { status = "BLE scan failed (code " + code + ")" } }).also { it.start() }
-   status = "Scanning for nearby Pulsemesh devices…"
+
+   peerExpiryJob?.cancel()
+   peerExpiryJob = lifecycleScope.launch {
+    while (true) {
+     delay(5_000)
+     val cutoff = System.currentTimeMillis() - PEER_STALE_AFTER_MS
+     discovered.removeAll { it.lastSeenEpochMs < cutoff }
+    }
+   }
+
+   val bleAdvertiser = adapter.bluetoothLeAdvertiser
+   if (bleAdvertiser == null) {
+    status = "Scanning; this device does not support BLE advertising"
+   } else {
+    advertiser?.stop()
+    advertiser = BlePeerAdvertiser(
+     bleAdvertiser,
+     onStarted = { runOnUiThread { status = "Discovering and advertising • " + discovered.size + " device(s) found" } },
+     onStartError = { code -> runOnUiThread { status = "BLE advertising failed (code " + code + ")" } }
+    ).also {
+     val battery = (getSystemService(Context.BATTERY_SERVICE) as BatteryManager)
+      .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { value -> value in 0..100 } ?: 0
+     val capabilities = if (portalRunning) MeshProtocol.CAP_WEB_PORTAL or MeshProtocol.CAP_MEDIA_SHARE else 0
+     it.start(localPeerShortId(), capabilities, battery)
+    }
+    status = "Scanning and advertising for nearby Pulsemesh devices…"
+   }
   }.onFailure { status = it.message ?: "Could not start Bluetooth discovery" }
  }
 
- override fun onStop() { scanner?.stop(); super.onStop() }
+ override fun onStart() {
+  super.onStart()
+  if (wifiDirectController != null && hasWifiPermission()) runCatching { wifiDirectController?.start() }
+  if (discoveryRequested && hasBluetoothPermissions()) startBleScan()
+ }
+
+ private fun hasWifiPermission(): Boolean {
+  val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.NEARBY_WIFI_DEVICES else Manifest.permission.ACCESS_FINE_LOCATION
+  return checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+ }
+
+ private fun hasBluetoothPermissions(): Boolean {
+  val required = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+   arrayOf(
+    Manifest.permission.BLUETOOTH_SCAN,
+    Manifest.permission.BLUETOOTH_CONNECT,
+    Manifest.permission.BLUETOOTH_ADVERTISE
+   )
+  } else {
+   arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+  }
+  return required.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+ }
+
+ override fun onStop() {
+  wifiDirectController?.close()
+  scanner?.stop()
+  advertiser?.stop()
+  peerExpiryJob?.cancel()
+  peerExpiryJob = null
+  super.onStop()
+ }
+
  override fun onDestroy() {
+  wifiDirectController?.close()
+  wifiDirectController = null
   scanner?.stop()
   scanner = null
+  advertiser?.close()
+  advertiser = null
+  peerExpiryJob?.cancel()
+  secureReceiver?.close()
+  secureReceiver = null
   if (portalRunning) portal.close()
   super.onDestroy()
+ }
+
+ companion object {
+  private const val PEER_STALE_AFTER_MS = 15_000L
+  private const val SECURE_FILE_PORT = 8988
  }
 }

@@ -8,6 +8,7 @@ import android.media.AudioTrack
 import android.media.MediaRecorder
 import com.wavelink.protocol.MeshHeader
 import com.wavelink.protocol.MeshProtocol
+import com.wavelink.security.EphemeralSecureSession
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -19,8 +20,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Full-duplex, single-peer UDP voice engine using 16-bit mono PCM frames.
  *
  * This is a low-level transport/audio prototype, not a production VoIP codec. PCM is
- * uncompressed, unauthenticated, and unencrypted. Add a codec, jitter buffer, packet
- * authentication/encryption, sequence numbers, and congestion control before production use.
+ * uncompressed. When [secureSession] is supplied, the complete mesh header and PCM payload
+ * are encrypted and authenticated with replay-window handling; otherwise packets are plaintext.
+ * A codec, jitter buffer, congestion control, and authenticated call signaling are still needed.
  *
  * The caller must obtain RECORD_AUDIO permission at runtime before calling [startCall].
  * The caller must also ensure the selected UDP port is available for local binding.
@@ -63,6 +65,36 @@ class UdpVoiceEngine(
         maxHops: Int = MeshProtocol.MAX_LIVE_VOICE_HOPS,
         onLocalHopExceeded: () -> Unit = {},
         onError: (Exception) -> Unit = {}
+    ) {
+        startCallInternal(peerHost, peerShortId, udpPort, maxHops, onLocalHopExceeded, onError, null)
+    }
+
+    /** Starts a call using a session established by the fingerprint-pinned peer handshake. */
+    @SuppressLint("MissingPermission")
+    @Synchronized
+    fun startSecureCall(
+        peerHost: String,
+        peerShortId: Int,
+        secureSession: EphemeralSecureSession,
+        udpPort: Int = MeshProtocol.DEFAULT_VOICE_UDP_PORT,
+        maxHops: Int = MeshProtocol.MAX_LIVE_VOICE_HOPS,
+        onLocalHopExceeded: () -> Unit = {},
+        onError: (Exception) -> Unit = {}
+    ) {
+        startCallInternal(
+            peerHost, peerShortId, udpPort, maxHops, onLocalHopExceeded, onError, secureSession
+        )
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startCallInternal(
+        peerHost: String,
+        peerShortId: Int,
+        udpPort: Int,
+        maxHops: Int,
+        onLocalHopExceeded: () -> Unit,
+        onError: (Exception) -> Unit,
+        secureSession: EphemeralSecureSession?
     ) {
         if (maxHops !in 1..MeshProtocol.MAX_LIVE_VOICE_HOPS) {
             onLocalHopExceeded()
@@ -170,10 +202,11 @@ class UdpVoiceEngine(
                             System.arraycopy(header, 0, packetData, 0, header.size)
                             System.arraycopy(pcmBuffer, 0, packetData, header.size, read)
 
+                            val wireData = secureSession?.encryptDatagram(packetData) ?: packetData
                             txSocket.send(
                                 DatagramPacket(
-                                    packetData,
-                                    packetData.size,
+                                    wireData,
+                                    wireData.size,
                                     targetAddress,
                                     udpPort
                                 )
@@ -192,19 +225,27 @@ class UdpVoiceEngine(
 
             receiveThread = Thread({
                 try {
-                    val rxBuffer = ByteArray(MeshHeader.HEADER_SIZE + frameBytes)
+                    val rxBuffer = ByteArray(MeshHeader.HEADER_SIZE + frameBytes + SECURE_PACKET_OVERHEAD_BYTES)
                     activePlayer.play()
 
                     while (running.get() && !Thread.currentThread().isInterrupted) {
                         val datagram = DatagramPacket(rxBuffer, rxBuffer.size)
                         activeReceiveSocket.receive(datagram)
 
-                        if (datagram.length < MeshHeader.HEADER_SIZE) continue
+                        val packetBytes = if (secureSession != null) {
+                            try {
+                                secureSession.decryptDatagram(
+                                    datagram.data.copyOfRange(datagram.offset, datagram.offset + datagram.length)
+                                )
+                            } catch (_: Exception) {
+                                continue
+                            }
+                        } else {
+                            datagram.data.copyOfRange(datagram.offset, datagram.offset + datagram.length)
+                        }
+                        if (packetBytes.size < MeshHeader.HEADER_SIZE) continue
 
-                        val headerBytes = datagram.data.copyOfRange(
-                            datagram.offset,
-                            datagram.offset + MeshHeader.HEADER_SIZE
-                        )
+                        val headerBytes = packetBytes.copyOfRange(0, MeshHeader.HEADER_SIZE)
                         val header = runCatching { MeshHeader.fromBytes(headerBytes) }
                             .getOrNull() ?: continue
 
@@ -216,13 +257,13 @@ class UdpVoiceEngine(
                         if (header.senderShortId != peerShortId) continue
                         if (header.targetShortId != senderShortId) continue
                         if (header.payloadLength !in 1..frameBytes) continue
-                        if (datagram.length != expectedLength) continue
+                        if (packetBytes.size != expectedLength) continue
                         if (packetMaxHops !in 1..MeshProtocol.MAX_LIVE_VOICE_HOPS) continue
                         if (hopCount > packetMaxHops || hopCount > hopLimit) continue
 
-                        val pcmOffset = datagram.offset + MeshHeader.HEADER_SIZE
+                        val pcmOffset = MeshHeader.HEADER_SIZE
                         val written = activePlayer.write(
-                            datagram.data,
+                            packetBytes,
                             pcmOffset,
                             header.payloadLength,
                             AudioTrack.WRITE_BLOCKING
@@ -286,5 +327,6 @@ class UdpVoiceEngine(
         const val MAX_SAMPLE_RATE_HZ: Int = 48_000
         const val BYTES_PER_SAMPLE: Int = 2
         const val AUDIO_BUFFER_MULTIPLIER: Int = 4
+        private const val SECURE_PACKET_OVERHEAD_BYTES: Int = 24
     }
 }

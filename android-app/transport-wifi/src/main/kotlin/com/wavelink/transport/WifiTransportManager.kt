@@ -6,6 +6,7 @@ import android.net.wifi.p2p.WifiP2pConfig
 import android.net.wifi.p2p.WifiP2pManager
 import android.os.Looper
 import com.wavelink.protocol.MeshProtocol
+import com.wavelink.security.EphemeralSecureSession
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.IOException
@@ -113,7 +114,8 @@ class WifiTransportManager(context: Context) : AutoCloseable {
         port: Int = MeshProtocol.DEFAULT_CONTROL_TCP_PORT,
         onMessage: (clientIp: String, payload: ByteArray) -> Unit,
         onServerError: (Exception) -> Unit = {},
-        onClientError: (Exception) -> Unit = {}
+        onClientError: (Exception) -> Unit = {},
+        secureSessionForClient: ((clientIp: String) -> EphemeralSecureSession?)? = null
     ): Thread {
         require(port in 1..65535) { "TCP port must be between 1 and 65535" }
         check(!serverRunning) { "TCP server is already running" }
@@ -149,10 +151,19 @@ class WifiTransportManager(context: Context) : AutoCloseable {
 
                                     val payload = ByteArray(length)
                                     input.readFully(payload)
-                                    onMessage(
-                                        socket.inetAddress.hostAddress ?: "unknown",
+                                    val clientIp = socket.inetAddress.hostAddress ?: "unknown"
+                                    val message = if (secureSessionForClient != null) {
+                                        val session = secureSessionForClient(clientIp)
+                                            ?: throw IOException("No authenticated secure session for $clientIp")
+                                        try {
+                                            session.decrypt(payload)
+                                        } finally {
+                                            session.close()
+                                        }
+                                    } else {
                                         payload
-                                    )
+                                    }
+                                    onMessage(clientIp, message)
                                 } catch (error: Exception) {
                                     onClientError(error)
                                 }
@@ -221,6 +232,25 @@ class WifiTransportManager(context: Context) : AutoCloseable {
                 output.flush()
             }
         }
+    }
+
+    /**
+     * Sends one authenticated encrypted TCP frame. [session] must come from a completed
+     * fingerprint-verified handshake and must match the receiver's one-connection session.
+     * The caller owns and must close the session after use.
+     */
+    fun sendSecureTcpPayload(
+        host: String,
+        port: Int = MeshProtocol.DEFAULT_CONTROL_TCP_PORT,
+        payload: ByteArray,
+        session: EphemeralSecureSession
+    ) {
+        require(payload.isNotEmpty()) { "Secure TCP payload must not be empty" }
+        val encrypted = session.encrypt(payload)
+        require(encrypted.size <= MAX_TCP_PAYLOAD_BYTES) {
+            "Encrypted TCP payload exceeds $MAX_TCP_PAYLOAD_BYTES bytes"
+        }
+        sendTcpPayload(host, port, encrypted)
     }
 
     /**

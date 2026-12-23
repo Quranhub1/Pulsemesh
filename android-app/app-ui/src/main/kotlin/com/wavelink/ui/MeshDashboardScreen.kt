@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
@@ -18,7 +17,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 
-data class PeerUiItem(val name: String, val shortIdHex: String, val batteryPercent: Int, val roleLabel: String)
+data class PeerUiItem(
+    val deviceAddress: String,
+    val name: String,
+    val shortIdHex: String,
+    val batteryPercent: Int,
+    val roleLabel: String,
+    val rssi: Int
+)
 
 @Composable
 fun MeshDashboardScreen(
@@ -36,11 +42,11 @@ fun MeshDashboardScreen(
             Text("No nearby peers discovered yet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f).fillMaxWidth()) {
-                items(peers, key = { it.shortIdHex }) { peer ->
+                items(peers, key = { it.deviceAddress }) { peer ->
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("${peer.name} (#${peer.shortIdHex})", style = MaterialTheme.typography.titleMedium)
-                            Text("Battery: ${peer.batteryPercent.coerceIn(0, 100)}% • Role: ${peer.roleLabel}", style = MaterialTheme.typography.bodySmall)
+                            Text("Battery: ${peer.batteryPercent.coerceIn(0, 100)}% • Role: ${peer.roleLabel} • Signal: ${peer.rssi} dBm", style = MaterialTheme.typography.bodySmall)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(onClick = { onStartCall(peer) }, enabled = false) { Text("Voice unavailable") }
                                 Button(onClick = { onSendMedia(peer) }, enabled = false) { Text("Direct send unavailable") }
