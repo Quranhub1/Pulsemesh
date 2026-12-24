@@ -1,5 +1,7 @@
 package com.wavelink.protocol
 
+import java.util.concurrent.CopyOnWriteArrayList
+
 /**
  * A relay node that accepts signed envelopes over TCP, verifies/deduplicates/stores them in
  * [cache], and forwards copies to its configured peers.
@@ -18,10 +20,15 @@ class RelayNode(
 ) : AutoCloseable {
 
     private val transport = TcpRelayTransport(peers, bindPort, bindAddress)
-    private val forwarder = RelayForwarder(cache, transport, localEndpoint, maxHops)
+    val metrics = RelayMetrics()
+    private val forwarder = RelayForwarder(cache, transport, localEndpoint, maxHops, metrics = metrics)
+    private val envelopeListeners = CopyOnWriteArrayList<(RelayEnvelope, RelayPeerEndpoint) -> Unit>()
 
     init {
         transport.setEnvelopeHandler { envelope, source ->
+            envelopeListeners.forEach { listener ->
+                runCatching { listener(envelope, source) }
+            }
             forwarder.receive(envelope, source)
         }
     }
@@ -47,6 +54,17 @@ class RelayNode(
 
     /** Number of cached envelopes addressed to [targetShortId] (including broadcasts). */
     fun cachedCountForTarget(targetShortId: Int): Int = cache.getForTarget(targetShortId).size
+
+    /** Returns decoded cached envelopes addressed to [targetShortId] (including broadcasts). */
+    fun cachedEnvelopesForTarget(targetShortId: Int): List<RelayEnvelope> =
+        cache.getForTarget(targetShortId).mapNotNull { encoded ->
+            runCatching { RelayEnvelope.decode(encoded) }.getOrNull()
+        }
+
+    /** Registers a listener for every envelope received by this node, before forwarding. */
+    fun addEnvelopeListener(listener: (RelayEnvelope, RelayPeerEndpoint) -> Unit) {
+        envelopeListeners.add(listener)
+    }
 
     override fun close() {
         transport.close()

@@ -3,6 +3,7 @@ package com.wavelink.pulsemesh
 import android.Manifest
 import android.bluetooth.BluetoothManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
@@ -13,6 +14,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -33,6 +35,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.wavelink.discovery.BlePeerAdvertiser
 import com.wavelink.discovery.BlePeerScanner
@@ -40,10 +43,6 @@ import com.wavelink.discovery.DiscoveredPeer
 import com.wavelink.media.LocalBrowserPortalServer
 import com.wavelink.media.SecureChunkedFileTransfer
 import com.wavelink.protocol.MeshProtocol
-import com.wavelink.protocol.RelayNode
-import com.wavelink.relay.AndroidKeystoreAtRestCodec
-import com.wavelink.relay.EncryptedRelayCacheStore
-import com.wavelink.relay.RelayCacheStore
 import com.wavelink.security.AndroidPeerIdentityStore
 import com.wavelink.security.AuthenticatedPeerHandshake
 import com.wavelink.security.TrustedPeerRegistry
@@ -92,16 +91,11 @@ class MainActivity : ComponentActivity() {
  private val portal by lazy { LocalBrowserPortalServer(sharedDirectory, bindAddress = LocalNetworkIp.first()) }
  private var portalRunning by mutableStateOf(false)
  private var portalAddress by mutableStateOf("")
- private val relayCacheDirectory by lazy { File(filesDir, "relay-cache").apply { mkdirs() } }
- private val relayCacheStore by lazy { RelayCacheStore(relayCacheDirectory) }
- private val relayCache by lazy {
-  EncryptedRelayCacheStore(relayCacheStore, AndroidKeystoreAtRestCodec())
- }
- private var relayNode: RelayNode? = null
- private var relayRunning by mutableStateOf(false)
- private var relayStatus by mutableStateOf("Relay node stopped")
- private var relayCacheMb by mutableStateOf(0.0)
- private var relaySizeJob: Job? = null
+ private val relayPeerStore by lazy { RelayPeerStore(this) }
+ private val relayPeers = mutableStateListOf<RelayPeer>()
+ private var relayPeerInput by mutableStateOf("")
+ private var messageKeyInput by mutableStateOf("")
+ private var messageInput by mutableStateOf("")
  private var pendingVoiceAction: (() -> Unit)? = null
 
  private val recordAudioPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -122,6 +116,7 @@ class MainActivity : ComponentActivity() {
 
  override fun onCreate(savedInstanceState: Bundle?) {
   super.onCreate(savedInstanceState)
+  relayPeers.addAll(relayPeerStore.load())
   runCatching {
    val registry = TrustedPeerRegistry(this)
    trustedPeers.clear()
@@ -194,16 +189,53 @@ class MainActivity : ComponentActivity() {
       }
       if (portalAddress.isNotBlank()) Text("Open on another device: $portalAddress", style = MaterialTheme.typography.bodySmall)
       Button(onClick = { toggleRelayNode() }) {
-       Text(if (relayRunning) "Stop relay node" else "Start relay node")
+       Text(if (RelayRuntime.running) "Stop relay node" else "Start relay node")
       }
-      Text(relayStatus, style = MaterialTheme.typography.bodySmall)
-      Text("Relay cache: " + "%.1f MB".format(Locale.ROOT, relayCacheMb), style = MaterialTheme.typography.bodySmall)
+      Text(RelayRuntime.status, style = MaterialTheme.typography.bodySmall)
+      Text("Relay cache: " + "%.1f MB".format(Locale.ROOT, RelayRuntime.cacheMb), style = MaterialTheme.typography.bodySmall)
+      val relayMetrics = RelayRuntime.metricsSnapshot
+      Text(
+       "Relay metrics: received ${relayMetrics?.received ?: 0}, stored ${relayMetrics?.stored ?: 0}, forwarded ${relayMetrics?.forwarded ?: 0}, duplicates ${relayMetrics?.duplicates ?: 0}, rejected ${relayMetrics?.rejected ?: 0}",
+       style = MaterialTheme.typography.bodySmall
+      )
+      Text("Relay peers (${relayPeers.size})", style = MaterialTheme.typography.bodySmall)
+      OutlinedTextField(
+       value = relayPeerInput,
+       onValueChange = { relayPeerInput = it },
+       label = { Text("Relay host:port") },
+       singleLine = true
+      )
+      Button(onClick = { addRelayPeer() }) { Text("Add relay peer") }
+      relayPeers.forEach { peer ->
+       Row(horizontalArrangement = Arrangement.SpaceBetween) {
+        Text("${peer.host}:${peer.port}", style = MaterialTheme.typography.bodySmall)
+        TextButton(onClick = { removeRelayPeer(peer) }) { Text("Remove") }
+       }
+      }
+      OutlinedTextField(
+       value = messageKeyInput,
+       onValueChange = { messageKeyInput = it },
+       label = { Text("Shared message key (base64, 32 bytes)") },
+       singleLine = true
+      )
+      OutlinedTextField(
+       value = messageInput,
+       onValueChange = { messageInput = it },
+       label = { Text("Message to broadcast") },
+       singleLine = true
+      )
+      Button(
+       onClick = { sendBroadcastMessage() },
+       enabled = RelayRuntime.running && RelayRuntime.messenger != null && messageInput.isNotBlank()
+      ) { Text("Broadcast message") }
+      if (RelayRuntime.receivedMessages.isEmpty()) Text("No relay messages yet", style = MaterialTheme.typography.bodySmall)
+      else Text(RelayRuntime.receivedMessages.takeLast(20).joinToString("\n") { "${it.senderShortId}: ${it.text}" }, style = MaterialTheme.typography.bodySmall, maxLines = 10)
       MeshDashboardScreen(
        modifier = Modifier.weight(1f),
        peers = discovered.map { peer ->
         PeerUiItem(peer.deviceAddress, "Pulsemesh " + peer.peerShortId.toUInt().toString(16).takeLast(6), peer.peerShortId.toUInt().toString(16), peer.batteryPercent, peer.recommendedRole().name.lowercase().replace('_', ' '), peer.rssi)
        },
-       relayCacheMb = relayCacheMb,
+       relayCacheMb = RelayRuntime.cacheMb,
        onStartCall = { startVoiceCallToGroupOwner() },
        onSendMedia = { sendSharedFiles() }
       )
@@ -334,42 +366,89 @@ class MainActivity : ComponentActivity() {
  }
 
  private fun toggleRelayNode() {
-  if (relayRunning) {
-    runCatching { relayNode?.close() }
-    relayNode = null
-    relayRunning = false
-    relaySizeJob?.cancel()
-    relaySizeJob = null
-    relayCacheMb = 0.0
-    relayStatus = "Relay node stopped"
+  if (RelayRuntime.running) {
+    runCatching {
+      startService(Intent(this, RelayService::class.java).setAction(RelayService.ACTION_STOP))
+    }.onFailure { status = it.message ?: "Could not stop relay service" }
+    RelayRuntime.status = "Stopping relay service…"
     return
   }
-  runCatching {
-    val bindAddress = LocalNetworkIp.first()
-    val node = RelayNode(
-      cache = relayCache,
-      peers = emptyList(),
-      bindPort = MeshProtocol.DEFAULT_RELAY_TCP_PORT,
-      bindAddress = bindAddress
-    )
-    node.start()
-    relayNode = node
-    relayRunning = true
-    relayStatus = if (bindAddress != null) {
-      "Relay node listening on $bindAddress:${MeshProtocol.DEFAULT_RELAY_TCP_PORT}"
-    } else {
-      "Relay node listening on all interfaces (no LAN IPv4 found)"
-    }
-    relaySizeJob = lifecycleScope.launch {
-      while (relayRunning) {
-        relayCacheMb = relayCacheStore.currentSizeBytes() / (1024.0 * 1024.0)
-        delay(1_000L)
-      }
-    }
-  }.onFailure {
-    relayNode = null
-    relayRunning = false
-    relayStatus = "Could not start relay node: ${it.message ?: it.javaClass.simpleName}"
+  if (messageKeyInput.isNotBlank() && messageKeyBytes() == null) {
+    status = "Message key must be 32 base64-encoded bytes"
+    return
+  }
+  val key = messageKeyBytes()
+  val intent = Intent(this, RelayService::class.java).setAction(RelayService.ACTION_START)
+  if (key != null) intent.putExtra(RelayService.EXTRA_KEY, key)
+  ContextCompat.startForegroundService(this, intent)
+  RelayRuntime.status = "Starting relay service…"
+}
+
+private fun addRelayPeer() {
+  val parsed = parseRelayPeer(relayPeerInput)
+  if (parsed == null) {
+    status = "Enter a relay peer as host:port"
+    return
+  }
+  val peer = RelayPeer(parsed.first, parsed.second)
+  if (relayPeers.any { it.host == peer.host && it.port == peer.port }) {
+    status = "Relay peer already added"
+    return
+  }
+  relayPeers.add(peer)
+  relayPeerStore.save(relayPeers)
+  relayPeerInput = ""
+  status = "Relay peer added: ${peer.host}:${peer.port}"
+}
+
+private fun removeRelayPeer(peer: RelayPeer) {
+  relayPeers.removeAll { it == peer }
+  relayPeerStore.save(relayPeers)
+  status = if (RelayRuntime.running) "Relay peer removed; restart the relay service to apply it" else "Relay peer removed"
+}
+
+private fun parseRelayPeer(value: String): Pair<String, Int>? {
+  val separator = value.lastIndexOf(':')
+  if (separator <= 0 || separator == value.length - 1) return null
+  val host = value.substring(0, separator).trim()
+  val port = value.substring(separator + 1).trim().toIntOrNull() ?: return null
+  return if (host.isBlank() || port !in 1..65535) null else host to port
+}
+
+private fun messageKeyBytes(): ByteArray? {
+  if (messageKeyInput.isBlank()) return null
+  return runCatching {
+    val decoded = Base64.decode(messageKeyInput.trim(), Base64.NO_WRAP)
+    check(decoded.size == 32) { "Message key must be 32 bytes" }
+    decoded
+  }.getOrNull()
+}
+
+private fun sendBroadcastMessage() {
+  val messenger = RelayRuntime.messenger
+  if (!RelayRuntime.running || messenger == null) {
+    status = "Start the relay service and configure a 32-byte message key first"
+    return
+  }
+  val key = messageKeyBytes()
+  if (key == null) {
+    status = "Message key must be 32 base64-encoded bytes"
+    return
+  }
+  if (RelayRuntime.key?.contentEquals(key) != true) {
+    status = "Message key changed; restart the relay service"
+    return
+  }
+  if (messageInput.isBlank()) {
+    status = "Enter a message"
+    return
+  }
+  val receipt = runCatching { messenger.sendText(messageInput, 0) }.getOrNull()
+  if (receipt == null) {
+    status = "Could not send relay message"
+  } else {
+    status = "Broadcast message sent ($receipt)"
+    messageInput = ""
   }
 }
 
@@ -386,10 +465,7 @@ private fun refreshAdvertisement() {
   }
  }
 
- private fun localPeerShortId(): Int {
-  val androidId = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) ?: packageName
-  return UUID.nameUUIDFromBytes(androidId.toByteArray(Charsets.UTF_8)).mostSignificantBits.toInt()
- }
+ private fun localPeerShortId(): Int = computeLocalPeerShortId(this)
 
  private fun copySelectedFiles(uris: List<Uri>) {
   lifecycleScope.launch {
@@ -682,16 +758,12 @@ override fun onStop() {
   secureReceiver = null
   callManager?.close()
   callManager = null
-  relaySizeJob?.cancel()
-  relaySizeJob = null
-  runCatching { relayNode?.close() }
-  relayNode = null
   if (portalRunning) portal.close()
   super.onDestroy()
- }
+}
 
- companion object {
-  private const val PEER_STALE_AFTER_MS = 15_000L
-  private const val SECURE_FILE_PORT = 8988
+companion object {
+   private const val PEER_STALE_AFTER_MS = 15_000L
+   private const val SECURE_FILE_PORT = 8988
  }
 }

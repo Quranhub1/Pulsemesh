@@ -246,7 +246,8 @@ class RelayForwarder(
     private val transport: RelayTransport,
     private val localEndpoint: RelayPeerEndpoint? = null,
     private val maxHops: Int = MeshProtocol.MAX_LIVE_VOICE_HOPS,
-    private val clock: () -> Long = System::currentTimeMillis
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val metrics: RelayMetrics = RelayMetrics()
 ) {
     init {
         require(maxHops > 0) { "maxHops must be positive" }
@@ -257,18 +258,33 @@ class RelayForwarder(
         source: RelayPeerEndpoint? = null,
         nowMs: Long = clock()
     ): RelayReceipt {
-        if (envelope.isExpired(nowMs)) return RelayReceipt.Expired
-        if (envelope.hopCount >= maxHops) return RelayReceipt.HopLimitExceeded
-        if (!envelope.verify()) return RelayReceipt.Rejected("Invalid envelope signature")
+        metrics.recordReceived()
+        if (envelope.isExpired(nowMs)) {
+            metrics.recordRejected()
+            return RelayReceipt.Expired
+        }
+        if (envelope.hopCount >= maxHops) {
+            metrics.recordRejected()
+            return RelayReceipt.HopLimitExceeded
+        }
+        if (!envelope.verify()) {
+            metrics.recordRejected()
+            return RelayReceipt.Rejected("Invalid envelope signature")
+        }
 
         val id = envelope.messageId.toString()
-        if (cache.get(id) != null) return RelayReceipt.Duplicate
+        if (cache.get(id) != null) {
+            metrics.recordDuplicate()
+            return RelayReceipt.Duplicate
+        }
 
         val stored = envelope.encode()
         if (!cache.put(id, envelope.recipientShortId, stored, nowMs)) {
+            metrics.recordRejected()
             return RelayReceipt.Rejected("Relay cache rejected envelope")
         }
 
+        metrics.recordStored()
         val forwarded = envelope.copy(hopCount = envelope.hopCount + 1)
         val forwardSource = localEndpoint ?: source
         val next = transport.nextPeers(forwarded, source)
@@ -278,6 +294,7 @@ class RelayForwarder(
             // envelope from being stored or delivered to the remaining peers.
             runCatching { transport.send(endpoint, forwarded, forwardSource) }
         }
+        metrics.recordForwarded()
         return RelayReceipt.StoredAndForwarded
     }
 }

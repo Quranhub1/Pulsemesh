@@ -37,6 +37,7 @@ jobs:
             :android-app:media-transfer:testDebugUnitTest \
             :android-app:voice-engine:testDebugUnitTest \
             :android-app:relay-cache:testDebugUnitTest \
+            :android-app:app:testDebugUnitTest \
             :android-app:app:lintDebug \
             :android-app:app:assembleDebug \
             :android-app:app:assembleRelease

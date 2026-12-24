@@ -15,7 +15,7 @@ wired flows, and the boundaries between production-ready prototypes and remainin
 | `relay-cache` | TTL/LRU disk cache with metadata persistence; implements the relay cache interface and optional at-rest encryption wrappers. |
 | `voice-engine` | Audio codecs (PCM/interim logarithmic), jitter buffer, UDP voice engine, call signals, secure signaling channel, call manager. |
 | `app-ui` | Shared Compose dashboard primitives. |
-| `app` | MainActivity: BLE/Wi-Fi Direct UI, pinned-peer/trust UI, portal, secure receiver/send actions, call manager wiring. |
+| `app` | MainActivity: BLE/Wi-Fi Direct UI, pinned-peer/trust UI, portal, secure receiver/send actions, call manager wiring, relay peer/messaging UI, and foreground relay service. |
 
 ## Wired flows
 
@@ -49,8 +49,20 @@ in a persistent cache, stores the envelope, and forwards copies with an incremen
 `EncryptedRelayCacheStore` plus an AES-GCM codec (Android Keystore in the app) protects payloads
 at rest. `TcpRelayTransport`/`RelayNode` provide a length-prefixed TCP listener/sender and are
 covered by JVM tests that forward through three nodes, check hop counts, duplicates, and expiry.
-The app exposes a relay listener toggle using the encrypted cache, but it starts with an empty
-peer list and has no relay peer configuration or client send/broadcast UI yet.
+The app runs the relay through the foreground service described below; relay peers are
+persisted and a peer change requires a service restart.
+
+### Relay messaging and foreground service
+`RelayMessage` is a small typed message carried inside a signed `RelayEnvelope`.
+`RelayMessenger` encrypts the encoded message with a `MessageProtector` (app ships
+`AesGcmMessageProtector`, a standard AES-256-GCM construction) and binds ciphertext to the
+envelope metadata except the mutable hop count. `RelayService` runs a `RelayNode` in a
+foreground data-sync service, persists relay peers in `RelayPeerStore`, and exposes state
+through `RelayRuntime`. Delivered message IDs are persisted so restarts do not duplicate, and
+cached envelopes addressed to the local ID are replayed on start. The UI can add/remove peers,
+supply a 32-byte message key, broadcast, and display received messages plus forwarding metrics.
+Message keys are user-supplied and must be shared out of band; there is no automatic key exchange
+or group-key distribution yet.
 
 ### Browser portal
 The app can start a read-only HTTP portal on the local share directory and displays tokenized
@@ -71,4 +83,6 @@ tests for Wi-Fi Direct/BLE/voice hardware are still manual work.
   practical. Pins are stored in SharedPreferences and are public-key fingerprints, not secrets.
 - Relay payloads are opaque end-to-end ciphertext; relays see routing metadata. The relay
   signature covers metadata and the payload hash but not the hop count (relays increment it).
+  Relay messages add AES-GCM content protection under a caller-supplied key; relays still see
+  message timing/routing, and keys are not persisted by the app.
 - The portal token authorizes downloads of the shared directory and is not a substitute for TLS.

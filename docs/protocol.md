@@ -62,6 +62,17 @@ envelope as a 4-byte big-endian length followed by the encoded envelope and list
 with a `RelayForwarder` and cache; `EncryptedRelayCacheStore` can persist ciphertext instead of
 plaintext payloads.
 
+## Relay messages
+
+`RelayMessage` is a framed application payload: magic `PMSG`, version, UUID, sender/recipient
+short IDs (0 = broadcast), creation time, UTF-8 text length, and text. `RelayMessenger` encodes
+it, encrypts it with a `MessageProtector` (AES-256-GCM in the app), and places the ciphertext in
+the envelope. Associated data includes the message UUID, sender/recipient, sender key,
+max hops, creation/expiry, and protocol context, but not the mutable hop count or payload. The
+recipient verifies the envelope signature, decrypts, re-checks message/envelope metadata, and
+delivers only when addressed to it or to broadcast. Keys are caller-supplied; the app uses a
+user-provided 32-byte key shared out of band.
+
 ## Browser portal
 
 HTTP GET-only read-only server: `/` serves an HTML index, `/download/<name>?token=...` streams a
