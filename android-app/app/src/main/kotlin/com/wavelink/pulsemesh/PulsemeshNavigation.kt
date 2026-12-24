@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import com.wavelink.ui.PeerUiItem
 import java.util.Locale
 
+/** Top-level welcome flow and independent destinations for each Pulsemesh feature. */
 private enum class PulsemeshPage(val title: String, val subtitle: String, val symbol: String) {
     DEVICES("Device discovery", "Find and connect to nearby devices", "⌁"),
     CALLS("Voice calls", "Secure peer-to-peer conversations", "☎"),
