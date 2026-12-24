@@ -82,6 +82,6 @@ class EncryptedRelayCacheStore(
         private val MAGIC = byteArrayOf(0x50, 0x4D, 0x45, 0x31) // "PME1"
         private const val MAX_ID_BYTES = 128
         private val ASSOCIATED_DATA_PREFIX =
-            "pulsemesh-relay-cache-v1\\u0000".toByteArray(Charsets.UTF_8)
+            "pulsemesh-relay-cache-v1\u0000".toByteArray(Charsets.UTF_8)
     }
 }
