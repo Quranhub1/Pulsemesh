@@ -33,6 +33,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.collectAsState
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +47,10 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
@@ -167,7 +173,38 @@ private var pendingNotificationAction: (() -> Unit)? = null
     )
    ) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+     val screenScrollState = rememberScrollState()
+     Column(
+      Modifier.fillMaxSize()
+       .drawWithContent {
+        drawContent()
+        val viewportHeight = size.height
+        val maxScroll = screenScrollState.maxValue.toFloat()
+        if (maxScroll > 0f && viewportHeight > 0f) {
+         val barWidth = 4.dp.toPx()
+         val thumbHeight = ((viewportHeight * viewportHeight) / (viewportHeight + maxScroll))
+          .coerceAtLeast(36.dp.toPx())
+          .coerceAtMost(viewportHeight)
+         val thumbTop = (viewportHeight - thumbHeight) *
+          (screenScrollState.value.toFloat() / maxScroll).coerceIn(0f, 1f)
+         drawRoundRect(
+          color = Color(0x553B5875),
+          topLeft = Offset(size.width - barWidth, 0f),
+          size = Size(barWidth, viewportHeight),
+          cornerRadius = CornerRadius(barWidth / 2f)
+         )
+         drawRoundRect(
+          color = Color(0xFF27D7C0),
+          topLeft = Offset(size.width - barWidth, thumbTop),
+          size = Size(barWidth, thumbHeight),
+          cornerRadius = CornerRadius(barWidth / 2f)
+         )
+        }
+       }
+       .verticalScroll(screenScrollState)
+       .padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp)
+     ) {
       Card(
        modifier = Modifier.fillMaxWidth(),
        colors = CardDefaults.cardColors(containerColor = Color(0xFF101D3A))
@@ -292,7 +329,7 @@ private var pendingNotificationAction: (() -> Unit)? = null
       if (RelayRuntime.receivedMessages.isEmpty()) Text("No relay messages yet", style = MaterialTheme.typography.bodySmall)
       else Text(RelayRuntime.receivedMessages.takeLast(20).joinToString("\n") { "${it.senderShortId}: ${it.text}" }, style = MaterialTheme.typography.bodySmall, maxLines = 10)
       MeshDashboardScreen(
-       modifier = Modifier.weight(1f),
+       modifier = Modifier.fillMaxWidth(),
        peers = discovered.map { peer ->
         PeerUiItem(peer.deviceAddress, "Pulsemesh " + peer.peerShortId.toUInt().toString(16).takeLast(6), peer.peerShortId.toUInt().toString(16), peer.batteryPercent, peer.recommendedRole().name.lowercase().replace('_', ' '), peer.rssi)
        },
