@@ -57,6 +57,7 @@ import com.wavelink.security.AndroidPeerIdentityStore
 import com.wavelink.security.AuthenticatedPeerHandshake
 import com.wavelink.security.TrustedPeerRegistry
 import com.wavelink.voice.IncomingCall
+import com.wavelink.ui.PeerUiItem
 import java.io.File
 import java.net.Inet4Address
 import java.net.NetworkInterface
@@ -149,135 +150,83 @@ class MainActivity : ComponentActivity() {
       }
     if (CallSession.ensure(this) == null) status = "Voice manager unavailable: secure identity/keystore error"
     setContent {
-      PulsemeshInlineTheme {
-        val callUiState by CallSession.state.collectAsState()
-        val transferUi by TransferSession.state.collectAsState()
-        val receiverActive by TransferSession.receiverActive.collectAsState()
-        val callStatus = callUiState.status
-        val incomingCaller = callUiState.incoming?.let { "${it.senderIp}:${it.senderUdpPort}" }
-        val transferStatus = transferUi.status + if (transferUi.received > 0) " • received ${transferUi.received}" else ""
-        val received = transferUi.received
-
-        var nav by remember { mutableStateOf(0) }
-
-        Surface(
-          modifier = Modifier.fillMaxSize(),
-          color = MaterialTheme.colorScheme.background
-        ) {
-          Column(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(0.dp)
-          ) {
-            Row(
-              modifier = Modifier.fillMaxWidth().padding(16.dp),
-              verticalAlignment = Alignment.CenterVertically
-            ) {
-              Text(
-                text = "PULSEMESH",
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onSurface
-              )
-            }
-
-            when (nav) {
-              0 -> DashboardInline(
-                peers = discovered.map { peer ->
-                  PeerData(
-                    peer.deviceAddress,
-                    "Pulsemesh " + peer.peerShortId.toUInt().toString(16).takeLast(6),
-                    peer.peerShortId.toUInt().toString(16),
-                    peer.batteryPercent,
-                    peer.recommendedRole().name.lowercase().replace('_', ' '),
-                    peer.rssi
-                  )
-                },
-                relayCacheMb = RelayRuntime.cacheMb,
-                onStartCall = { startVoiceCallToGroupOwner() },
-                onSendMedia = { sendSharedFiles() },
-                onDiscover = { requestScanPermissions() },
-                onStartWifiDirect = { requestWifiDirectPermissions() },
-                onTogglePortal = { togglePortal() },
-                portalRunning = portalRunning,
-                portalAddress = portalAddress,
-                wifiStatus = wifiStatus,
-                isWifiGroupOwner = isWifiGroupOwner,
-                onStartReceiver = { startSecureReceive() },
-                onStopReceiver = { stopSecureReceive() },
-                receiverActive = receiverActive,
-                onSendFiles = { sendSharedFiles() },
-                onToggleRelay = { toggleRelayNode() },
-                relayRunning = RelayRuntime.running
-              )
-              1 -> CallsInline(
-                callStatus = callStatus,
-                incomingCaller = incomingCaller,
-                onStartCall = { startVoiceCallToGroupOwner() },
-                onAcceptCall = { callUiState.incoming?.let { acceptIncomingCall(it) } },
-                onDeclineCall = { callUiState.incoming?.let { declineIncomingCall(it, "declined") } }
-              )
-              2 -> TransfersInline(
-                transferStatus = transferStatus,
-                received = received,
-                receiverActive = receiverActive,
-                onStartReceiver = { startSecureReceive() },
-                onStopReceiver = { stopSecureReceive() },
-                onPickFiles = { filePicker.launch(arrayOf("*/*")) }
-              )
-              3 -> PortalInline(
-                portalRunning = portalRunning,
-                portalAddress = portalAddress,
-                onTogglePortal = { togglePortal() }
-              )
-              else -> SettingsInline(
-                trustedPeers = trustedPeers,
-                onTrustPeer = { label, fp ->
-                  trustedPeerLabelInput = label
-                  trustedFingerprintInput = fp
-                  trustEnteredPeer()
-                },
-                onForgetPeer = { fp -> forgetTrustedPeer(fp) },
-                trustedLabelInput = trustedPeerLabelInput,
-                onLabelChange = { trustedPeerLabelInput = it },
-                trustedFingerprintInput = trustedFingerprintInput,
-                onFingerprintChange = { trustedFingerprintInput = it.trim() },
-                onAddTrusted = { trustEnteredPeer() }
-              )
-            }
-
-            androidx.compose.foundation.layout.Spacer(modifier = Modifier.height(8.dp))
-
-            Row(
-              modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-              horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-              NavButton(
-                label = "Dashboard",
-                selected = nav == 0,
-                onClick = { nav = 0 }
-              )
-              NavButton(
-                label = "Calls",
-                selected = nav == 1,
-                onClick = { nav = 1 }
-              )
-              NavButton(
-                label = "Transfers",
-                selected = nav == 2,
-                onClick = { nav = 2 }
-              )
-              NavButton(
-                label = "Portal",
-                selected = nav == 3,
-                onClick = { nav = 3 }
-              )
-              NavButton(
-                label = "Settings",
-                selected = nav == 4,
-                onClick = { nav = 4 }
-              )
-            }
-          }
-        }
+      val callUiState by CallSession.state.collectAsState()
+      val transferUi by TransferSession.state.collectAsState()
+      val receiverActive by TransferSession.receiverActive.collectAsState()
+      MaterialTheme(
+        colorScheme = darkColorScheme(
+          primary = Color(0xFF27D7C0),
+          onPrimary = Color(0xFF06201E),
+          secondary = Color(0xFF5B9CFF),
+          onSecondary = Color.White,
+          tertiary = Color(0xFFFFB86B),
+          background = Color(0xFF081426),
+          surface = Color(0xFF101D35),
+          onSurface = Color(0xFFF2F6FF),
+          onSurfaceVariant = Color(0xFFB8C8DD)
+        )
+      ) {
+        PulsemeshNavigation(
+          status = status,
+          identityFingerprint = identityFingerprint,
+          wifiStatus = wifiStatus,
+          wifiGroupOwnerAddress = wifiGroupOwnerAddress,
+          isWifiGroupOwner = isWifiGroupOwner,
+          callStatus = callUiState.status,
+          incomingCall = callUiState.incoming,
+          transferStatus = transferUi.status + if (transferUi.received > 0) " • received " + transferUi.received else "",
+          receivedCount = transferUi.received,
+          receiverActive = receiverActive,
+          wifiPeers = wifiPeers.toList(),
+          discoveredPeers = discovered.map { peer ->
+            PeerUiItem(
+              peer.deviceAddress,
+              "Pulsemesh " + peer.peerShortId.toUInt().toString(16).takeLast(6),
+              peer.peerShortId.toUInt().toString(16),
+              peer.batteryPercent,
+              peer.recommendedRole().name.lowercase().replace('_', ' '),
+              peer.rssi
+            )
+          },
+          trustedPeers = trustedPeers.toList(),
+          selectedFingerprint = trustedPeerFingerprint,
+          trustedLabelInput = trustedPeerLabelInput,
+          trustedFingerprintInput = trustedFingerprintInput,
+          relayRunning = RelayRuntime.running,
+          relayStatus = RelayRuntime.status,
+          relayCacheMb = RelayRuntime.cacheMb,
+          relayMetrics = RelayRuntime.status,
+          relayPeers = relayPeers.toList(),
+          relayPeerInput = relayPeerInput,
+          portalRunning = portalRunning,
+          portalAddress = portalAddress,
+          messageKeyInput = messageKeyInput,
+          messageInput = messageInput,
+          onDiscover = { requestScanPermissions() },
+          onDiscoverWifi = { requestWifiDirectPermissions() },
+          onConnectWifi = { device -> wifiDirectController?.connect(device) },
+          onTrustLabelChange = { trustedPeerLabelInput = it },
+          onTrustFingerprintChange = { trustedFingerprintInput = it.trim() },
+          onTrust = { trustEnteredPeer() },
+          onSelectTrusted = { trustedPeerFingerprint = it },
+          onForgetTrusted = { forgetTrustedPeer(it) },
+          onForgetSelected = { forgetSelectedPeer() },
+          onPickFiles = { filePicker.launch(arrayOf("*/*")) },
+          onStartReceiver = { startSecureReceive() },
+          onStopReceiver = { stopSecureReceive() },
+          onSendFiles = { sendSharedFiles() },
+          onTogglePortal = { togglePortal() },
+          onToggleRelay = { toggleRelayNode() },
+          onRelayPeerChange = { relayPeerInput = it },
+          onAddRelayPeer = { addRelayPeer() },
+          onRemoveRelayPeer = { removeRelayPeer(it) },
+          onMessageKeyChange = { messageKeyInput = it },
+          onMessageChange = { messageInput = it },
+          onBroadcast = { sendBroadcastMessage() },
+          onCall = { startVoiceCallToGroupOwner() },
+          onAcceptCall = { acceptIncomingCall(it) },
+          onDeclineCall = { declineIncomingCall(it) }
+        )
       }
     }
   }
