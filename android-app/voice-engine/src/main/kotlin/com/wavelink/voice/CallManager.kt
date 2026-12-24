@@ -58,7 +58,8 @@ class CallManager(
     ) -> VoiceCallHandle?,
     private val onState: (CallState) -> Unit,
     private val onIncoming: (IncomingCall) -> Unit,
-    private val onError: (Exception) -> Unit
+    private val onError: (Exception) -> Unit,
+    private val trustedFingerprintsForClient: ((clientIp: String) -> Set<String>)? = null
 ) : Closeable {
     private data class ActiveCall(
         val callId: UUID,
@@ -317,8 +318,9 @@ class CallManager(
                 break
             }
             val clientIp = runCatching { client.inetAddress?.hostAddress.orEmpty() }.getOrDefault("")
-            val fingerprint = trustedFingerprintForClient(clientIp)
-            if (fingerprint == null) {
+            val fingerprints = trustedFingerprintsForClient?.invoke(clientIp)
+                ?: setOfNotNull(trustedFingerprintForClient(clientIp))
+            if (fingerprints.isEmpty()) {
                 runCatching { client.close() }
                 continue
             }
@@ -327,7 +329,7 @@ class CallManager(
                     client,
                     identityPrivateKey,
                     identityPublicKey,
-                    fingerprint,
+                    fingerprints,
                     timeoutMs = 5_000
                 )
             } catch (_: Exception) {

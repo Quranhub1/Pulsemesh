@@ -2,6 +2,7 @@ package com.wavelink.media
 
 import com.wavelink.security.EphemeralSecureSession
 import com.wavelink.security.AuthenticatedPeerHandshake
+import java.io.BufferedInputStream
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
@@ -9,7 +10,9 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.EOFException
 import java.io.File
+import java.io.FileInputStream
 import java.io.IOException
+import java.io.InputStream
 import java.io.RandomAccessFile
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -51,7 +54,8 @@ class SecureChunkedFileTransfer(
     private val maxConcurrentReceivers: Int = DEFAULT_MAX_CONCURRENT_RECEIVERS,
     private val maxConcurrentReceiverBytes: Long = DEFAULT_MAX_CONCURRENT_RECEIVER_BYTES,
     private val transferTimeoutMs: Long = DEFAULT_TRANSFER_TIMEOUT_MS,
-    private val maxSendAttempts: Int = DEFAULT_SEND_ATTEMPTS
+    private val maxSendAttempts: Int = DEFAULT_SEND_ATTEMPTS,
+    private val transferBudget: TransferBudget? = null
 ) : Closeable {
     private val receiverSockets = ConcurrentHashMap<Int, ServerSocket>()
     private val workerCounter = AtomicInteger()
@@ -73,6 +77,8 @@ class SecureChunkedFileTransfer(
         port: Int,
         file: File,
         session: EphemeralSecureSession,
+        cipher: SharedFileCipher? = null,
+        aadForFile: (File) -> ByteArray = { it.name.toByteArray() },
         onProgress: (sent: Long, total: Long) -> Unit = { _, _ -> }
     ) {
         require(host.isNotBlank())
@@ -83,7 +89,7 @@ class SecureChunkedFileTransfer(
             socket.tcpNoDelay = true
             sendConnectedFile(
                 socket = socket,
-                file = file,
+                source = SendSource(file, cipher, aadForFile(file)),
                 session = session,
                 onProgress = onProgress,
                 deadlineMs = System.currentTimeMillis() + transferTimeoutMs
@@ -107,6 +113,8 @@ class SecureChunkedFileTransfer(
         identityPublicKey: PublicKey,
         expectedFingerprint: String,
         maxAttempts: Int = maxSendAttempts,
+        cipher: SharedFileCipher? = null,
+        aadForFile: (File) -> ByteArray = { it.name.toByteArray() },
         onProgress: (sent: Long, total: Long) -> Unit = { _, _ -> }
     ) {
         require(host.isNotBlank())
@@ -115,64 +123,74 @@ class SecureChunkedFileTransfer(
         require(file.isFile && file.canRead()) { "File is missing or unreadable" }
 
         val deadlineMs = System.currentTimeMillis() + transferTimeoutMs
-        var attempt = 0
-        while (true) {
-            attempt++
-            try {
-                Socket().use { socket ->
-                    socket.connect(InetSocketAddress(host, port), socketTimeoutMs)
-                    socket.soTimeout = socketTimeoutMs
-                    socket.tcpNoDelay = true
-                    val session = AuthenticatedPeerHandshake.exchange(
-                        socket.getInputStream(),
-                        socket.getOutputStream(),
-                        identityPrivateKey,
-                        identityPublicKey,
-                        expectedFingerprint,
-                        isInitiator = true
-                    )
-                    try {
-                        sendConnectedFile(
-                            socket = socket,
-                            file = file,
-                            session = session,
-                            onProgress = onProgress,
-                            deadlineMs = deadlineMs
+        val source = SendSource(file, cipher, aadForFile(file))
+        val budgetToken = Any()
+        val budgetAcquired = transferBudget?.acquire(budgetToken, source.total) ?: true
+        if (!budgetAcquired) {
+            throw IOException("No global transfer budget available for a ${source.total} byte transfer")
+        }
+        try {
+            var attempt = 0
+            while (true) {
+                attempt++
+                try {
+                    Socket().use { socket ->
+                        socket.connect(InetSocketAddress(host, port), socketTimeoutMs)
+                        socket.soTimeout = socketTimeoutMs
+                        socket.tcpNoDelay = true
+                        val session = AuthenticatedPeerHandshake.exchange(
+                            socket.getInputStream(),
+                            socket.getOutputStream(),
+                            identityPrivateKey,
+                            identityPublicKey,
+                            expectedFingerprint,
+                            isInitiator = true
                         )
-                    } finally {
-                        session.close()
+                        try {
+                            sendConnectedFile(
+                                socket = socket,
+                                source = source,
+                                session = session,
+                                onProgress = onProgress,
+                                deadlineMs = deadlineMs
+                            )
+                        } finally {
+                            session.close()
+                        }
                     }
+                    return
+                } catch (error: RestartTransferException) {
+                    if (attempt >= maxAttempts || System.currentTimeMillis() >= deadlineMs) throw error
+                } catch (error: IOException) {
+                    if (attempt >= maxAttempts || System.currentTimeMillis() >= deadlineMs) throw error
+                } catch (error: SecurityException) {
+                    // Authentication/authorization failures are deterministic; do not retry.
+                    throw error
                 }
-                return
-            } catch (error: RestartTransferException) {
-                if (attempt >= maxAttempts || System.currentTimeMillis() >= deadlineMs) throw error
-            } catch (error: IOException) {
-                if (attempt >= maxAttempts || System.currentTimeMillis() >= deadlineMs) throw error
-            } catch (error: SecurityException) {
-                // Authentication/authorization failures are deterministic; do not retry.
-                throw error
+                Thread.sleep(250L * attempt)
             }
-            Thread.sleep(250L * attempt)
+        } finally {
+            if (budgetAcquired) transferBudget?.release(budgetToken)
         }
     }
 
     private fun sendConnectedFile(
         socket: Socket,
-        file: File,
+        source: SendSource,
         session: EphemeralSecureSession,
         onProgress: (sent: Long, total: Long) -> Unit,
         deadlineMs: Long
     ) {
-        require(file.isFile && file.canRead()) { "File is missing or unreadable" }
-        val total = file.length()
+        require(source.file.isFile && source.file.canRead()) { "File is missing or unreadable" }
+        val total = source.total
         require(total <= maxFileSizeBytes) { "File exceeds configured maximum size" }
-        val name = file.name.toByteArray(StandardCharsets.UTF_8)
+        val name = source.file.name.toByteArray(StandardCharsets.UTF_8)
         require(name.isNotEmpty() && name.size <= MAX_FILENAME_BYTES) { "Filename is too long" }
 
-        val input = DataInputStream(socket.getInputStream())
+        val socketInput = DataInputStream(socket.getInputStream())
         val output = DataOutputStream(socket.getOutputStream())
 
-        val digest = sha256(file)
+        val digest = source.digest()
         val metadata = ByteArrayOutputStream().also { bytes ->
             DataOutputStream(bytes).use { data ->
                 data.writeByte(TYPE_METADATA)
@@ -184,7 +202,7 @@ class SecureChunkedFileTransfer(
         }.toByteArray()
         writeSecureFrame(output, session, metadata)
 
-        val ack = DataInputStream(ByteArrayInputStream(readSecureFrame(input, session, deadlineMs)))
+        val ack = DataInputStream(ByteArrayInputStream(readSecureFrame(socketInput, session, deadlineMs)))
         require(ack.readUnsignedByte() == TYPE_RESUME) { "Invalid secure resume response" }
         val offset = ack.readLong()
         require(!ack.available().let { it > 0 } && offset in 0L..total) {
@@ -194,14 +212,13 @@ class SecureChunkedFileTransfer(
         onProgress(sent, total)
         ensureNotExpired(deadlineMs)
 
-        RandomAccessFile(file, "r").use { source ->
-            source.seek(offset)
+        source.openAt(offset).use { input ->
             val buffer = ByteArray(chunkSizeBytes)
             while (sent < total) {
                 ensureNotExpired(deadlineMs)
                 val count = minOf(chunkSizeBytes.toLong(), total - sent).toInt()
-                val read = source.read(buffer, 0, count)
-                if (read <= 0) throw EOFException("Source file changed during transfer")
+                val read = input.read(buffer, 0, count)
+                if (read <= 0) throw EOFException("Source file changed or ended during transfer")
                 val chunk = ByteArrayOutputStream(read + 5).also { bytes ->
                     DataOutputStream(bytes).use { data ->
                         data.writeByte(TYPE_CHUNK)
@@ -215,7 +232,7 @@ class SecureChunkedFileTransfer(
             }
         }
         writeSecureFrame(output, session, byteArrayOf(TYPE_END.toByte()))
-        val completion = readSecureFrame(input, session, deadlineMs)
+        val completion = readSecureFrame(socketInput, session, deadlineMs)
         when {
             completion.contentEquals(byteArrayOf(TYPE_COMPLETE.toByte())) -> Unit
             completion.contentEquals(byteArrayOf(TYPE_RESTART.toByte())) ->
@@ -229,9 +246,11 @@ class SecureChunkedFileTransfer(
         outputDir: File,
         sessionForClient: (clientIp: String) -> EphemeralSecureSession?,
         onFileComplete: (File) -> Unit,
-        onError: (Exception) -> Unit = {}
+        onError: (Exception) -> Unit = {},
+        cipher: SharedFileCipher? = null,
+        aadForFile: (File) -> ByteArray = { it.name.toByteArray() }
     ): Thread = startReceiverInternal(
-        port, outputDir, { clientIp, _ -> sessionForClient(clientIp) }, onFileComplete, onError
+        port, outputDir, { clientIp, _ -> sessionForClient(clientIp) }, onFileComplete, onError, cipher, aadForFile
     )
 
     /**
@@ -245,7 +264,9 @@ class SecureChunkedFileTransfer(
         identityPublicKey: PublicKey,
         trustedFingerprintForClient: (clientIp: String) -> String?,
         onFileComplete: (File) -> Unit,
-        onError: (Exception) -> Unit = {}
+        onError: (Exception) -> Unit = {},
+        cipher: SharedFileCipher? = null,
+        aadForFile: (File) -> ByteArray = { it.name.toByteArray() }
     ): Thread = startReceiverInternal(
         port,
         outputDir,
@@ -261,7 +282,44 @@ class SecureChunkedFileTransfer(
             )
         },
         onFileComplete,
-        onError
+        onError,
+        cipher,
+        aadForFile
+    )
+
+    /**
+     * Receiver variant that accepts any one of several pinned client fingerprints. The app
+     * passes all currently trusted peers so a specific peer need not be pre-selected.
+     */
+    fun startAuthenticatedReceiverForFingerprints(
+        port: Int,
+        outputDir: File,
+        identityPrivateKey: PrivateKey,
+        identityPublicKey: PublicKey,
+        trustedFingerprintsForClient: (clientIp: String) -> Set<String>?,
+        onFileComplete: (File) -> Unit,
+        onError: (Exception) -> Unit = {},
+        cipher: SharedFileCipher? = null,
+        aadForFile: (File) -> ByteArray = { it.name.toByteArray() }
+    ): Thread = startReceiverInternal(
+        port,
+        outputDir,
+        { clientIp, socket ->
+            val fingerprints = trustedFingerprintsForClient(clientIp).orEmpty()
+            if (fingerprints.isEmpty()) null
+            else AuthenticatedPeerHandshake.exchangeFingerprints(
+                socket.getInputStream(),
+                socket.getOutputStream(),
+                identityPrivateKey,
+                identityPublicKey,
+                fingerprints,
+                isInitiator = false
+            )
+        },
+        onFileComplete,
+        onError,
+        cipher,
+        aadForFile
     )
 
     private fun startReceiverInternal(
@@ -269,7 +327,9 @@ class SecureChunkedFileTransfer(
         outputDir: File,
         sessionForClient: (clientIp: String, socket: Socket) -> EphemeralSecureSession?,
         onFileComplete: (File) -> Unit,
-        onError: (Exception) -> Unit
+        onError: (Exception) -> Unit,
+        cipher: SharedFileCipher?,
+        aadForFile: (File) -> ByteArray
     ): Thread {
         require(port in 1..65535)
         require(outputDir.exists() || outputDir.mkdirs()) { "Could not create output directory" }
@@ -309,7 +369,7 @@ class SecureChunkedFileTransfer(
                                     session = sessionForClient(ip, socket)
                                         ?: throw SecurityException("No authenticated session for $ip")
                                     val deadlineMs = System.currentTimeMillis() + transferTimeoutMs
-                                    receiveOne(socket, outputDir, session, onFileComplete, deadlineMs)
+                                    receiveOne(socket, outputDir, session, onFileComplete, deadlineMs, cipher, aadForFile)
                                 } catch (error: RestartTransferException) {
                                     // Expected: the receiver discarded a corrupt partial and
                                     // asked the sender to retry from zero.
@@ -347,7 +407,9 @@ class SecureChunkedFileTransfer(
         outputDir: File,
         session: EphemeralSecureSession,
         onFileComplete: (File) -> Unit,
-        deadlineMs: Long
+        deadlineMs: Long,
+        cipher: SharedFileCipher?,
+        aadForFile: (File) -> ByteArray
     ) {
         val input = DataInputStream(socket.getInputStream())
         val output = DataOutputStream(socket.getOutputStream())
@@ -368,6 +430,7 @@ class SecureChunkedFileTransfer(
         val expectedDigest = ByteArray(32).also(metadata::readFully)
         require(total in 0L..maxFileSizeBytes) { "Invalid or oversized file length" }
         ensureNotExpired(deadlineMs)
+        val aad = aadForFile(File(name))
 
         val canonicalDir = outputDir.canonicalFile
         val target = File(outputDir, name).canonicalFile
@@ -379,9 +442,13 @@ class SecureChunkedFileTransfer(
         if (target.exists()) {
             // Idempotent retry: if the final file already has the expected digest, acknowledge
             // completion instead of rejecting a retry that raced after a successful send.
-            require(MessageDigest.isEqual(sha256(target), expectedDigest)) {
-                "A different file already exists with this name"
+            val matches = if (cipher == null) {
+                MessageDigest.isEqual(sha256(target), expectedDigest)
+            } else {
+                val actual = runCatching { sha256SharedFile(target, cipher, aad) }.getOrNull()
+                actual != null && MessageDigest.isEqual(actual, expectedDigest)
             }
+            require(matches) { "A different file already exists with this name" }
             writeSecureFrame(
                 output,
                 session,
@@ -396,7 +463,14 @@ class SecureChunkedFileTransfer(
         }
 
         check(activeTransfers.add(transferKey)) { "A transfer for this filename is already in progress" }
+        val budgetToken = transferKey
+        val budgetAcquired = transferBudget?.acquire(budgetToken, total) ?: true
+        if (!budgetAcquired) {
+            activeTransfers.remove(transferKey)
+            throw IOException("No global transfer budget available for a $total byte transfer")
+        }
         if (!receiverQuota.reserve(total)) {
+            if (budgetAcquired) transferBudget?.release(budgetToken)
             activeTransfers.remove(transferKey)
             throw IOException(
                 "No aggregate receiver quota available for a $total byte transfer"
@@ -442,12 +516,34 @@ class SecureChunkedFileTransfer(
                 }
                 throw RestartTransferException()
             }
-            Files.move(partial.toPath(), target.toPath())
+            if (cipher != null) {
+                val encrypted = File(outputDir, "$name.encrypting-${System.nanoTime()}.tmp")
+                try {
+                    cipher.encrypt(
+                        plaintext = partial.inputStream(),
+                        ciphertext = encrypted.outputStream(),
+                        aad = aad,
+                        plaintextSize = total
+                    )
+                    if (!encrypted.renameTo(target)) {
+                        encrypted.copyTo(target, overwrite = true)
+                        encrypted.delete()
+                    }
+                } catch (error: Exception) {
+                    encrypted.delete()
+                    partial.delete()
+                    throw error
+                }
+                partial.delete()
+            } else {
+                Files.move(partial.toPath(), target.toPath())
+            }
             onFileComplete(target)
             writeSecureFrame(output, session, byteArrayOf(TYPE_COMPLETE.toByte()))
         } finally {
             receiverQuota.release(total)
             activeTransfers.remove(transferKey)
+            if (budgetAcquired) transferBudget?.release(budgetToken)
         }
     }
 
@@ -509,6 +605,31 @@ class SecureChunkedFileTransfer(
 
     private class RestartTransferException : IOException("Receiver requested a restart")
 
+    private class SendSource(
+        val file: File,
+        private val cipher: SharedFileCipher?,
+        aad: ByteArray
+    ) {
+        val aad: ByteArray = aad.copyOf()
+        private val header: SharedFileHeader? = cipher?.peek(file)
+        val total: Long = if (header == null) file.length() else header.plaintextSize
+        val encrypted: Boolean = header != null
+
+        fun digest(): ByteArray {
+            val currentCipher = cipher ?: return sha256File(file)
+            return if (encrypted) sha256SharedFile(file, currentCipher, aad) else sha256File(file)
+        }
+
+        fun openAt(offset: Long): InputStream {
+            val raw = if (encrypted) {
+                cipher!!.decryptStream(file.inputStream(), aad)
+            } else {
+                FileInputStream(file)
+            }
+            return BufferedInputStream(skipFully(raw, offset), 64 * 1024)
+        }
+    }
+
     internal class ByteArrayQuota(private val maxBytes: Long) {
         private val reserved = AtomicLong(0L)
 
@@ -546,4 +667,28 @@ class SecureChunkedFileTransfer(
         private const val MIN_ENCRYPTED_FRAME_BYTES = 25
         private const val MAX_ENCRYPTED_FRAME_BYTES = MAX_CHUNK_SIZE_BYTES + 64 * 1024 + 24
     }
+}
+
+private fun sha256File(file: File): ByteArray {
+    val digest = MessageDigest.getInstance("SHA-256")
+    file.inputStream().buffered().use { input ->
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            digest.update(buffer, 0, count)
+        }
+    }
+    return digest.digest()
+}
+
+private fun skipFully(input: InputStream, offset: Long): InputStream {
+    var remaining = offset
+    val buffer = ByteArray(8192)
+    while (remaining > 0) {
+        val read = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+        if (read < 0) throw EOFException("Unexpected end of stream while skipping $offset bytes")
+        remaining -= read
+    }
+    return input
 }

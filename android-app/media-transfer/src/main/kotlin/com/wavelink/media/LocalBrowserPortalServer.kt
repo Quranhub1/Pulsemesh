@@ -5,6 +5,7 @@ import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.Inet4Address
@@ -14,7 +15,12 @@ import java.net.SocketException
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
+import java.security.PrivateKey
 import java.security.SecureRandom
+import java.security.KeyStore
+import java.security.cert.X509Certificate
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLServerSocket
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.RejectedExecutionException
@@ -29,8 +35,17 @@ class LocalBrowserPortalServer(
     private val port: Int = MeshProtocol.DEFAULT_WEB_PORTAL_PORT,
     private val bindAddress: String? = null,
     private val tokenTtlMs: Long = DEFAULT_TOKEN_TTL_MS,
-    private val maxRequestsPerMinute: Int = DEFAULT_MAX_REQUESTS_PER_MINUTE
+    private val maxRequestsPerMinute: Int = DEFAULT_MAX_REQUESTS_PER_MINUTE,
+    private val fileCipher: SharedFileCipher? = null,
+    private val aadForFile: (File) -> ByteArray = { it.name.toByteArray() },
+    private val useTls: Boolean = false,
+    private val tlsCertificateOverride: X509Certificate? = null,
+    private val tlsPrivateKeyOverride: PrivateKey? = null
 ) : AutoCloseable {
+    @Volatile private var activeCertificate: X509Certificate? = null
+
+    val isTls: Boolean get() = useTls
+    val tlsCertificate: X509Certificate? get() = activeCertificate ?: tlsCertificateOverride
     private val running = AtomicBoolean(false)
     /** Per-instance bearer secret; share it only with devices allowed to access this portal. */
     val accessToken: String = ByteArray(32).also(SecureRandom()::nextBytes)
@@ -47,14 +62,16 @@ class LocalBrowserPortalServer(
         require(port in 0..65535) { "Port must be between 0 and 65535" }
         require(sharedDir.exists() || sharedDir.mkdirs()) { "Could not create shared directory" }
         require(sharedDir.isDirectory) { "Shared path is not a directory" }
-        val socket = java.net.ServerSocket()
+        val socket = if (useTls) createTlsServerSocket(port, bindAddress) else java.net.ServerSocket()
         try {
-            socket.reuseAddress = true
-            val bindHost = bindAddress?.let { InetAddress.getByName(it) }
-            socket.bind(
-                if (bindHost != null) java.net.InetSocketAddress(bindHost, port)
-                else java.net.InetSocketAddress(port)
-            )
+            if (!useTls) {
+                socket.reuseAddress = true
+                val bindHost = bindAddress?.let { InetAddress.getByName(it) }
+                socket.bind(
+                    if (bindHost != null) java.net.InetSocketAddress(bindHost, port)
+                    else java.net.InetSocketAddress(port)
+                )
+            }
             val executor = ThreadPoolExecutor(
                 4, 4, 0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue(16),
                 ThreadFactory { task -> Thread(task, "wavelink-browser-client").apply { isDaemon = true } },
@@ -108,6 +125,37 @@ class LocalBrowserPortalServer(
             }
         }
         return result.distinct().sorted()
+    }
+
+    private fun createTlsServerSocket(port: Int, bindAddress: String?): SSLServerSocket {
+        val certificate: X509Certificate
+        val privateKey: PrivateKey
+        if (tlsCertificateOverride != null && tlsPrivateKeyOverride != null) {
+            certificate = tlsCertificateOverride
+            privateKey = tlsPrivateKeyOverride
+        } else {
+            val pair = SelfSignedCertificate.generate(
+                getLocalIpv4Addresses() + listOfNotNull(bindAddress)
+            )
+            certificate = pair.first
+            privateKey = pair.second
+            activeCertificate = certificate
+        }
+        val keyStore = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null, null) }
+        keyStore.setKeyEntry("portal", privateKey, CharArray(0), arrayOf(certificate))
+        val keyManagerFactory = javax.net.ssl.KeyManagerFactory.getInstance(
+            javax.net.ssl.KeyManagerFactory.getDefaultAlgorithm()
+        )
+        keyManagerFactory.init(keyStore, null)
+        val context = SSLContext.getInstance("TLS")
+        context.init(keyManagerFactory.keyManagers, null, null)
+        val socket = context.serverSocketFactory.createServerSocket(
+            port,
+            50,
+            bindAddress?.let { InetAddress.getByName(it) }
+        ) as SSLServerSocket
+        socket.enabledProtocols = arrayOf("TLSv1.2", "TLSv1.3")
+        return socket
     }
 
     private fun acceptClients(socket: java.net.ServerSocket, executor: ThreadPoolExecutor) {
@@ -217,7 +265,7 @@ class LocalBrowserPortalServer(
             for (file in files) {
                 val name = java.net.URLEncoder.encode(file.name, StandardCharsets.UTF_8.name()).replace("+", "%20")
                 val label = escapeHtml(file.name)
-                val size = file.length() / 1024.0
+                val size = displaySize(file) / 1024.0
                 append("<li><a href=\"/download/$name?token=$accessToken\">$label</a> ")
                 append("<small>(" + String.format(java.util.Locale.ROOT, "%.1f", size) + " KB)</small></li>")
             }
@@ -251,6 +299,18 @@ class LocalBrowserPortalServer(
         val safeName = file.name.map {
             if (it.code in 0x20..0x7E && it != '"' && it != '\\' && it != ';') it else '_'
         }.joinToString("").ifBlank { "download" }
+        if (fileCipher != null) {
+            val cipher = fileCipher
+            val header = runCatching { cipher.peek(file) }.getOrNull()
+            if (header != null) {
+                serveEncryptedDownload(out, file, header, rangeHeader)
+                return
+            }
+            if (cipher.looksEncrypted(file)) {
+                sendText(out, 500, "Internal Server Error", "Shared file is corrupt or truncated.")
+                return
+            }
+        }
         val totalLength = file.length()
         val range = parseRange(rangeHeader, totalLength)
         if (range == null) {
@@ -276,6 +336,96 @@ class LocalBrowserPortalServer(
         }
         out.write(headers.toByteArray(StandardCharsets.US_ASCII))
         streamRange(out, file, start, contentLength)
+    }
+
+    private fun serveEncryptedDownload(
+        out: OutputStream,
+        file: File,
+        header: SharedFileHeader,
+        rangeHeader: String?
+    ) {
+        val cipher = fileCipher ?: return
+        val total = header.plaintextSize
+        val aad = aadForFile(file)
+        val range = parseRange(rangeHeader, total)
+        if (range == null) {
+            sendEncryptedFull(out, file, header, aad)
+            return
+        }
+        if (range is RangeSpec.Invalid) {
+            sendRangeError(out, total)
+            return
+        }
+        val responseRange = range as RangeSpec.Single
+        val start = responseRange.start
+        val end = responseRange.end
+        val contentLength = end - start + 1
+        val headers = buildString {
+            append("HTTP/1.1 206 Partial Content\r\n")
+            append("Content-Type: ${mimeType(file.name)}\r\n")
+            append("Content-Length: $contentLength\r\n")
+            append("Accept-Ranges: bytes\r\n")
+            append("Content-Range: bytes $start-$end/$total\r\n")
+            append("Content-Disposition: attachment; filename=\"${safeFileName(file)}\"\r\n")
+            append("X-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n")
+        }
+        out.write(headers.toByteArray(StandardCharsets.US_ASCII))
+        cipher.decryptStream(file.inputStream(), aad).use { input ->
+            skipFully(input, start)
+            copyRange(input, out, contentLength)
+        }
+        out.flush()
+    }
+
+    private fun sendEncryptedFull(
+        out: OutputStream,
+        file: File,
+        header: SharedFileHeader,
+        aad: ByteArray
+    ) {
+        val headers = buildString {
+            append("HTTP/1.1 200 OK\r\n")
+            append("Content-Type: ${mimeType(file.name)}\r\n")
+            append("Content-Length: ${header.plaintextSize}\r\n")
+            append("Accept-Ranges: bytes\r\n")
+            append("Content-Disposition: attachment; filename=\"${safeFileName(file)}\"\r\n")
+            append("X-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n")
+        }
+        out.write(headers.toByteArray(StandardCharsets.US_ASCII))
+        fileCipher!!.decryptStream(file.inputStream(), aad).use { input ->
+            copyRange(input, out, header.plaintextSize)
+        }
+        out.flush()
+    }
+
+    private fun safeFileName(file: File): String = file.name.map {
+        if (it.code in 0x20..0x7E && it != '"' && it != '\\' && it != ';') it else '_'
+    }.joinToString("").ifBlank { "download" }
+
+    private fun displaySize(file: File): Long {
+        val cipher = fileCipher ?: return file.length()
+        return runCatching { cipher.peek(file)?.plaintextSize }.getOrNull() ?: file.length()
+    }
+
+    private fun copyRange(input: InputStream, out: OutputStream, contentLength: Long) {
+        val buffer = ByteArray(64 * 1024)
+        var remaining = contentLength
+        while (remaining > 0) {
+            val read = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+            if (read < 0) throw IOException("Encrypted stream ended before the requested range")
+            out.write(buffer, 0, read)
+            remaining -= read
+        }
+    }
+
+    private fun skipFully(input: InputStream, offset: Long) {
+        var remaining = offset
+        val buffer = ByteArray(8192)
+        while (remaining > 0) {
+            val read = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+            if (read < 0) throw IOException("Encrypted stream ended before the requested offset")
+            remaining -= read
+        }
     }
 
     private fun sendFullFile(out: OutputStream, file: File, safeName: String, totalLength: Long) {

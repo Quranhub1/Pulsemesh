@@ -81,5 +81,5 @@ unsatisfiable or malformed ranges return `416` with `Content-Range: bytes */<len
 multi-range requests fall back to a full `200` response. The token is a 256-bit per-instance
 value with a 30-minute expiry; requests are rate limited per IP. Responses include CSP, referrer
 policy, nosniff, no-store, and `Accept-Ranges: bytes` headers. Path traversal is rejected. The
-token is in the URL and traffic is plain HTTP by design; bind it to a trusted LAN interface or
-place it behind TLS.
+token is in the URL. The app runs this class with TLS and a self-signed certificate (clients
+must accept it); the HTTP mode remains available for local tests and trusted-LAN diagnostics.

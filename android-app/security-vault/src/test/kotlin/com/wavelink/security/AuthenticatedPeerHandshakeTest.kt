@@ -104,6 +104,52 @@ class AuthenticatedPeerHandshakeTest {
     }
 
     @Test
+    fun acceptsAnyOfSeveralPinnedFingerprints() {
+        val initiatorIdentity = identity()
+        val responderIdentity = identity()
+        val outsiderIdentity = identity()
+        val executor = Executors.newSingleThreadExecutor()
+        ServerSocket(0).use { listener ->
+            val responderFuture = executor.submit<EphemeralSecureSession> {
+                listener.accept().use { socket ->
+                    socket.soTimeout = 5_000
+                    AuthenticatedPeerHandshake.exchangeFingerprints(
+                        socket.getInputStream(),
+                        socket.getOutputStream(),
+                        responderIdentity.private,
+                        responderIdentity.public,
+                        listOf(
+                            AuthenticatedPeerHandshake.fingerprint(initiatorIdentity.public),
+                            AuthenticatedPeerHandshake.fingerprint(outsiderIdentity.public)
+                        ),
+                        isInitiator = false
+                    )
+                }
+            }
+            val initiatorSession = Socket("127.0.0.1", listener.localPort).use { socket ->
+                socket.soTimeout = 5_000
+                AuthenticatedPeerHandshake.exchange(
+                    socket.getInputStream(),
+                    socket.getOutputStream(),
+                    initiatorIdentity.private,
+                    initiatorIdentity.public,
+                    AuthenticatedPeerHandshake.fingerprint(responderIdentity.public),
+                    isInitiator = true
+                )
+            }
+            val responderSession = responderFuture.get(10, TimeUnit.SECONDS)
+            try {
+                val packet = initiatorSession.encrypt("multi-pin".toByteArray())
+                assertArrayEquals("multi-pin".toByteArray(), responderSession.decrypt(packet))
+            } finally {
+                initiatorSession.close()
+                responderSession.close()
+                executor.shutdownNow()
+            }
+        }
+    }
+
+    @Test
     fun rejectsWrongIdentityFingerprintAndUnexpectedRole() {
         val peer = identity()
         val other = identity()

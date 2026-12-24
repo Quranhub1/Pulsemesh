@@ -91,6 +91,35 @@ class SecureSignalChannel private constructor(
             }
         }
 
+        fun connect(
+            host: String,
+            port: Int,
+            identityPrivateKey: PrivateKey,
+            identityPublicKey: PublicKey,
+            expectedFingerprints: Collection<String>,
+            isInitiator: Boolean,
+            timeoutMs: Int = 5_000
+        ): SecureSignalChannel {
+            val socket = Socket()
+            try {
+                socket.connect(java.net.InetSocketAddress(host, port), timeoutMs)
+                socket.soTimeout = timeoutMs
+                socket.tcpNoDelay = true
+                val session = AuthenticatedPeerHandshake.exchangeFingerprints(
+                    socket.getInputStream(),
+                    socket.getOutputStream(),
+                    identityPrivateKey,
+                    identityPublicKey,
+                    expectedFingerprints,
+                    isInitiator = isInitiator
+                )
+                return SecureSignalChannel(socket, session)
+            } catch (error: Exception) {
+                runCatching { socket.close() }
+                throw error
+            }
+        }
+
         /** Accepts one pinned client. Returns null if the handshake is rejected or times out. */
         fun accept(
             socket: Socket,
@@ -107,6 +136,31 @@ class SecureSignalChannel private constructor(
                     identityPrivateKey,
                     identityPublicKey,
                     expectedFingerprint,
+                    isInitiator = false
+                )
+                SecureSignalChannel(socket, session)
+            } catch (_: Exception) {
+                runCatching { socket.close() }
+                null
+            }
+        }
+
+        /** Accepts any one of several pinned clients. Returns null if rejected/times out. */
+        fun accept(
+            socket: Socket,
+            identityPrivateKey: PrivateKey,
+            identityPublicKey: PublicKey,
+            expectedFingerprints: Collection<String>,
+            timeoutMs: Int = 5_000
+        ): SecureSignalChannel? {
+            socket.soTimeout = timeoutMs
+            return try {
+                val session = AuthenticatedPeerHandshake.exchangeFingerprints(
+                    socket.getInputStream(),
+                    socket.getOutputStream(),
+                    identityPrivateKey,
+                    identityPublicKey,
+                    expectedFingerprints,
                     isInitiator = false
                 )
                 SecureSignalChannel(socket, session)

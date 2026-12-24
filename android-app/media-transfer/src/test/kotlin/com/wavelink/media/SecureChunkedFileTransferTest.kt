@@ -3,11 +3,16 @@ package com.wavelink.media
 import com.wavelink.security.EphemeralSecureSession
 import com.wavelink.security.AuthenticatedPeerHandshake
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.net.ServerSocket
 import java.nio.file.Files
 import java.security.KeyPair
@@ -121,6 +126,78 @@ class SecureChunkedFileTransferTest {
             assertTrue("Authenticated transfer did not complete", completed.await(10, TimeUnit.SECONDS))
             errors.get()?.let { throw AssertionError("Authenticated transfer failed", it) }
             assertArrayEquals(expected, received.get()!!.readBytes())
+        } finally {
+            receiver.close()
+            sender.close()
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun receiverEncryptsAtRestAndSenderDecryptsEncryptedSource() {
+        val root = Files.createTempDirectory("pulsemesh-encrypted-transfer").toFile()
+        val destinationDir = File(root, "received").apply { mkdirs() }
+        val source = File(root, "payload.bin")
+        val plaintext = ByteArray(120_000) { index -> (index * 13 + 7).toByte() }
+        val cipher = AesGcmSharedFileCipher(ByteArray(32) { it.toByte() })
+        val encryptedSource = ByteArrayOutputStream()
+        cipher.encrypt(
+            plaintext.inputStream(),
+            encryptedSource,
+            "payload.bin".toByteArray(),
+            plaintext.size.toLong()
+        )
+        source.writeBytes(encryptedSource.toByteArray())
+        val identities = pairedIdentities()
+        val port = freePort()
+        val completed = CountDownLatch(1)
+        val errors = AtomicReference<Exception?>()
+        val received = AtomicReference<File?>()
+        val receiver = SecureChunkedFileTransfer(chunkSizeBytes = 4096)
+        val sender = SecureChunkedFileTransfer(chunkSizeBytes = 4096)
+        try {
+            receiver.startAuthenticatedReceiverForFingerprints(
+                port = port,
+                outputDir = destinationDir,
+                identityPrivateKey = identities.second.private,
+                identityPublicKey = identities.second.public,
+                trustedFingerprintsForClient = {
+                    setOf(AuthenticatedPeerHandshake.fingerprint(identities.first.public))
+                },
+                onFileComplete = {
+                    received.set(it)
+                    completed.countDown()
+                },
+                onError = {
+                    errors.compareAndSet(null, it)
+                    completed.countDown()
+                },
+                cipher = cipher
+            )
+            sender.sendFileAuthenticated(
+                host = "127.0.0.1",
+                port = port,
+                file = source,
+                identityPrivateKey = identities.first.private,
+                identityPublicKey = identities.first.public,
+                expectedFingerprint = AuthenticatedPeerHandshake.fingerprint(identities.second.public),
+                cipher = cipher
+            )
+            assertTrue("Encrypted transfer did not complete", completed.await(10, TimeUnit.SECONDS))
+            errors.get()?.let { throw AssertionError("Encrypted transfer failed", it) }
+            val receivedFile = received.get()!!
+            val headerFile = receivedFile
+            assertNotNull("Received file should be encrypted", cipher.peek(headerFile))
+            val header = requireNotNull(cipher.peek(headerFile))
+            assertEquals(plaintext.size.toLong(), header.plaintextSize)
+            val decrypted = ByteArrayOutputStream()
+            cipher.decrypt(receivedFile.inputStream(), decrypted, "payload.bin".toByteArray())
+            assertArrayEquals(plaintext, decrypted.toByteArray())
+            assertFalse("Plaintext partial should be removed", File(destinationDir, "payload.bin.part").exists())
+            assertFalse(
+                "Encryption temporary should be removed",
+                destinationDir.listFiles()?.any { it.name.contains(".encrypting") } == true
+            )
         } finally {
             receiver.close()
             sender.close()
@@ -245,6 +322,33 @@ class SecureChunkedFileTransferTest {
             assertArrayEquals(expected, File(destinationDir, "payload.bin").readBytes())
         } finally {
             receiver.close()
+            sender.close()
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun senderStopsWhenGlobalBudgetIsFull() {
+        val root = Files.createTempDirectory("pulsemesh-budget").toFile()
+        val file = File(root, "payload.bin")
+        file.writeBytes(ByteArray(1000) { it.toByte() })
+        val budget = TransferBudget(maxConcurrentTransfers = 1, maxTotalBytes = 1000)
+        assertTrue(budget.acquire("other-transfer", 1000))
+        val identities = pairedIdentities()
+        val sender = SecureChunkedFileTransfer(transferBudget = budget)
+        try {
+            val error = assertThrows(IOException::class.java) {
+                sender.sendFileAuthenticated(
+                    host = "127.0.0.1",
+                    port = freePort(),
+                    file = file,
+                    identityPrivateKey = identities.first.private,
+                    identityPublicKey = identities.first.public,
+                    expectedFingerprint = AuthenticatedPeerHandshake.fingerprint(identities.second.public)
+                )
+            }
+            assertTrue(error.message?.contains("budget") == true)
+        } finally {
             sender.close()
             root.deleteRecursively()
         }

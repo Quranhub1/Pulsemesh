@@ -98,7 +98,33 @@ object AuthenticatedPeerHandshake {
         identityPublicKey: PublicKey,
         expectedFingerprint: String,
         isInitiator: Boolean
+    ): EphemeralSecureSession = exchangeFingerprints(
+        input,
+        output,
+        identityPrivateKey,
+        identityPublicKey,
+        listOf(expectedFingerprint),
+        isInitiator
+    )
+
+    /**
+     * Same exchange but accepts any one of several trusted identity fingerprints. Useful when
+     * multiple peers are pinned and the receiver does not want to guess which one connected.
+     */
+    fun exchangeFingerprints(
+        input: InputStream,
+        output: OutputStream,
+        identityPrivateKey: PrivateKey,
+        identityPublicKey: PublicKey,
+        expectedFingerprints: Iterable<String>,
+        isInitiator: Boolean
     ): EphemeralSecureSession {
+        val fingerprints = expectedFingerprints
+            .map { it.trim() }
+            .filter { it.matches(Regex("(?i)^[0-9a-f]{64}$")) }
+            .distinct()
+        require(fingerprints.isNotEmpty()) { "At least one trusted fingerprint is required" }
+
         val ephemeral = EphemeralSecureSession.generateEphemeralKeyPair()
         val offerObject = createOffer(
             identityPrivateKey, identityPublicKey, ephemeral, isInitiator
@@ -120,12 +146,24 @@ object AuthenticatedPeerHandshake {
         val remoteBytes = ByteArray(remoteLength)
         dataInput.readFully(remoteBytes)
         val remoteOffer = decode(remoteBytes)
-        val remoteEphemeral = verifyOffer(
-            remoteOffer,
-            expectedFingerprint,
-            expectedRemoteIsInitiator = !isInitiator
-        )
-        return EphemeralSecureSession.establish(ephemeral, remoteEphemeral, isInitiator)
+
+        var remoteEphemeral: ByteArray? = null
+        var lastError: Exception? = null
+        for (fingerprint in fingerprints) {
+            try {
+                remoteEphemeral = verifyOffer(
+                    remoteOffer,
+                    fingerprint,
+                    expectedRemoteIsInitiator = !isInitiator
+                )
+                break
+            } catch (error: Exception) {
+                lastError = error
+            }
+        }
+        val remoteKey = remoteEphemeral
+            ?: throw lastError ?: IllegalArgumentException("No trusted fingerprint matched")
+        return EphemeralSecureSession.establish(ephemeral, remoteKey, isInitiator)
     }
 
     /** Decodes a bounded wire offer. Cryptographic and trust checks happen in [verifyOffer]. */

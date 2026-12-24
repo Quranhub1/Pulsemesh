@@ -7,9 +7,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
 
 class LocalBrowserPortalServerTest {
     @get:Rule
@@ -141,6 +148,140 @@ class LocalBrowserPortalServerTest {
             assertEquals(200, get(port, "/?token=${portal.accessToken}").code)
             assertEquals(401, get(port, "/").code)
             assertEquals(429, get(port, "/?token=${portal.accessToken}").code)
+        } finally {
+            portal.stop()
+        }
+    }
+
+    @Test
+    fun encryptedFilesAreServedDecryptedWithRanges() {
+        val sharedDir = temporaryFolder.newFolder("shared")
+        val cipher = AesGcmSharedFileCipher(ByteArray(32) { it.toByte() })
+        val plaintext = "0123456789abcdef".toByteArray()
+        val encrypted = ByteArrayOutputStream()
+        cipher.encrypt(
+            plaintext.inputStream(),
+            encrypted,
+            "secret.txt".toByteArray(),
+            plaintext.size.toLong()
+        )
+        File(sharedDir, "secret.txt").writeBytes(encrypted.toByteArray())
+        val portal = LocalBrowserPortalServer(
+            sharedDir,
+            port = 0,
+            bindAddress = "127.0.0.1",
+            tokenTtlMs = 60_000L,
+            maxRequestsPerMinute = 1_000,
+            fileCipher = cipher
+        )
+        try {
+            portal.start()
+            val port = portal.actualPort
+            val base = "/download/secret.txt?token=${portal.accessToken}"
+
+            val full = get(port, base)
+            assertEquals(200, full.code)
+            assertEquals(plaintext.size.toString(), full.headers["Content-Length"])
+            assertArrayEquals(plaintext, full.body.toByteArray())
+
+            val first = get(port, base, mapOf("Range" to "bytes=0-5"))
+            assertEquals(206, first.code)
+            assertEquals("bytes 0-5/16", first.headers["Content-Range"])
+            assertEquals("6", first.headers["Content-Length"])
+            assertEquals("012345", first.body)
+
+            val suffix = get(port, base, mapOf("Range" to "bytes=-4"))
+            assertEquals(206, suffix.code)
+            assertEquals("bytes 12-15/16", suffix.headers["Content-Range"])
+            assertEquals("cdef", suffix.body)
+
+            val bigPlaintext = ByteArray(20 * 1024) { index -> (index % 251).toByte() }
+        val bigEncrypted = ByteArrayOutputStream()
+        cipher.encrypt(
+            bigPlaintext.inputStream(),
+            bigEncrypted,
+            "big.bin".toByteArray(),
+            bigPlaintext.size.toLong()
+        )
+        File(sharedDir, "big.bin").writeBytes(bigEncrypted.toByteArray())
+        val index = get(port, "/?token=${portal.accessToken}")
+            assertEquals(200, index.code)
+            assertTrue("Index should show plaintext size", index.body.contains("20.0 KB"))
+        } finally {
+            portal.stop()
+        }
+    }
+
+    @Test
+    fun plaintextFilesRemainServableWhenEncryptionIsEnabled() {
+        val sharedDir = temporaryFolder.newFolder("shared")
+        File(sharedDir, "legacy.txt").writeText("legacy plaintext")
+        val portal = LocalBrowserPortalServer(
+            sharedDir,
+            port = 0,
+            bindAddress = "127.0.0.1",
+            tokenTtlMs = 60_000L,
+            maxRequestsPerMinute = 1_000,
+            fileCipher = AesGcmSharedFileCipher(ByteArray(32) { it.toByte() })
+        )
+        try {
+            portal.start()
+            val download = get(portal.actualPort, "/download/legacy.txt?token=${portal.accessToken}")
+            assertEquals(200, download.code)
+            assertEquals("legacy plaintext", download.body)
+        } finally {
+            portal.stop()
+        }
+    }
+
+    @Test
+    fun tlsPortalServesEncryptedFilesOverHttps() {
+        val sharedDir = temporaryFolder.newFolder("shared")
+        val cipher = AesGcmSharedFileCipher(ByteArray(32) { it.toByte() })
+        val plaintext = "https tls payload".toByteArray()
+        val encrypted = ByteArrayOutputStream()
+        cipher.encrypt(
+            plaintext.inputStream(),
+            encrypted,
+            "secret.txt".toByteArray(),
+            plaintext.size.toLong()
+        )
+        File(sharedDir, "secret.txt").writeBytes(encrypted.toByteArray())
+        val portal = LocalBrowserPortalServer(
+            sharedDir,
+            port = 0,
+            bindAddress = "127.0.0.1",
+            tokenTtlMs = 60_000L,
+            maxRequestsPerMinute = 1_000,
+            fileCipher = cipher,
+            useTls = true
+        )
+        try {
+            portal.start()
+            assertTrue("Portal should use TLS", portal.isTls)
+            assertNotNull("TLS certificate should be generated", portal.tlsCertificate)
+
+            val trustManager = object : X509TrustManager {
+                override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String?) = Unit
+                override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String?) = Unit
+                override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+            }
+            val context = SSLContext.getInstance("TLS")
+            context.init(null, arrayOf<TrustManager>(trustManager), SecureRandom())
+            val connection = (URL("https://127.0.0.1:${portal.actualPort}/download/secret.txt?token=${portal.accessToken}")
+                .openConnection() as HttpsURLConnection).apply {
+                sslSocketFactory = context.socketFactory
+                requestMethod = "GET"
+                connectTimeout = 3_000
+                readTimeout = 3_000
+            }
+            try {
+                assertEquals(200, connection.responseCode)
+                val body = connection.inputStream.bufferedReader().use { it.readText() }
+                assertArrayEquals(plaintext, body.toByteArray())
+            } finally {
+                connection.disconnect()
+            }
         } finally {
             portal.stop()
         }
