@@ -16,6 +16,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.ui.platform.LocalContext
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.wavelink.ui.PeerUiItem
@@ -56,6 +59,7 @@ fun PulsemeshNavigation(
     onDeclineCall: (com.wavelink.voice.IncomingCall) -> Unit
 ) {
     val context = LocalContext.current
+    val context = LocalContext.current
     var page by rememberSaveable { mutableStateOf("welcome") }
     BackHandler(enabled = page != "welcome") { page = if (page == "home") "welcome" else "home" }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -76,7 +80,8 @@ fun PulsemeshNavigation(
                     Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("Developed by", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text("JOES TECHNOLOGIES UGANDA ↗", color = Color(0xFF65E7D2),
-                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clickable { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://joestechnologies.linkpc.net/"))) })
                         Text("Tap to enter Pulsemesh", style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
