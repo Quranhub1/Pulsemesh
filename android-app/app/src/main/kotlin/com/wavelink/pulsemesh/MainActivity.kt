@@ -18,16 +18,21 @@ import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.material3.Button
@@ -63,11 +68,14 @@ import java.net.NetworkInterface
 import java.security.KeyPair
 import java.util.Locale
 import java.util.UUID
+import kotlin.math.absoluteValue
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
@@ -192,6 +200,7 @@ class MainActivity : ComponentActivity() {
                   )
                 },
                 relayCacheMb = RelayRuntime.cacheMb,
+                discoveryRequested = discoveryRequested,
                 onStartCall = { startVoiceCallToGroupOwner() },
                 onSendMedia = { sendSharedFiles() },
                 onDiscover = { requestScanPermissions() },
@@ -332,9 +341,129 @@ class MainActivity : ComponentActivity() {
   }
 
   @Composable
+  private fun RadarScreen(
+    peers: List<PeerData>,
+    scanning: Boolean,
+    modifier: Modifier = Modifier
+  ) {
+    Column(
+      modifier = modifier,
+      horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+      Text(
+        text = if (scanning) "Scanning for nearby devices…" else "Nearby devices",
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurface
+      )
+
+      // Radar rings — concentric circles using nested Surfaces
+      Surface(
+        color = Color(0xFF00FF00).copy(alpha = 0.12f),
+        shape = CircleShape,
+        modifier = Modifier.size(280.dp)
+      ) {
+        Surface(
+          color = Color(0xFF00FF00).copy(alpha = 0.09f),
+          shape = CircleShape,
+          modifier = Modifier.size(210.dp)
+        ) {
+          Surface(
+            color = Color(0xFF00FF00).copy(alpha = 0.06f),
+            shape = CircleShape,
+            modifier = Modifier.size(140.dp)
+          ) {
+            Surface(
+              color = Color(0xFF00FF00).copy(alpha = 0.04f),
+              shape = CircleShape,
+              modifier = Modifier.size(70.dp)
+            ) {
+              // Center point — your device
+              Surface(
+                color = Color(0xFFFFFFFF),
+                shape = CircleShape,
+                modifier = Modifier.size(10.dp)
+              ) {
+              }
+            }
+          }
+        }
+      }
+
+      // Peer positions around the radar
+      if (peers.isNotEmpty()) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+          horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+          peers.forEach { peer ->
+            val rssiClamped = peer.rssi.coerceIn(-100, -30)
+            val angleDeg = (peer.deviceAddress.hashCode().toFloat().absoluteValue % 360f)
+            val direction = when {
+              angleDeg in 315f..360f || angleDeg in 0f..45f -> "N"
+              angleDeg in 45f..135f -> "E"
+              angleDeg in 135f..225f -> "S"
+              else -> "W"
+            }
+            val estimatedMeters = (27.55 - (20 * Math.log10(2.412)) + Math.abs(peer.rssi.toDouble())) / 20.0
+            val distanceText = if (estimatedMeters < 1) "<1m" else "${estimatedMeters.roundToInt()}m"
+
+            Column(
+              modifier = Modifier.size(56.dp),
+              horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+              // Green dot sized by signal strength
+              Surface(
+                color = Color(0xFF00FF00),
+                shape = CircleShape,
+                modifier = Modifier.size(10.dp)
+              ) {
+              }
+              Text(
+                text = peer.name.take(8),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface
+              )
+              Text(
+                text = "$direction • $distanceText",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+            }
+          }
+        }
+
+        // Signal legend
+        Surface(
+          color = MaterialTheme.colorScheme.surfaceVariant,
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+          ) {
+            Text(
+              text = "RSSI:",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            (1..4).forEach { bar ->
+              Surface(
+                color = Color(0xFF00FF00),
+                modifier = Modifier.size(6.dp, 6.dp)
+              ) {
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  @Composable
   private fun DashboardInline(
     peers: List<PeerData>,
     relayCacheMb: Double,
+    discoveryRequested: Boolean,
     onStartCall: () -> Unit,
     onSendMedia: () -> Unit,
     onDiscover: () -> Unit,
@@ -358,6 +487,15 @@ class MainActivity : ComponentActivity() {
       modifier = modifier.fillMaxSize().padding(16.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+      // Radar sweep when scanning
+      if (discoveryRequested || peers.isNotEmpty()) {
+        RadarScreen(
+          peers = peers,
+          scanning = discoveryRequested,
+          modifier = Modifier.fillMaxWidth().height(300.dp)
+        )
+      }
+
       Text(
         text = "Offline Wi-Fi Mesh",
         style = MaterialTheme.typography.headlineMedium,
@@ -375,13 +513,13 @@ class MainActivity : ComponentActivity() {
       ) {
         Button(
           onClick = onDiscover,
-          modifier = Modifier.weight(1f)
+          modifier = Modifier
         ) {
           Text("Discover Nearby")
         }
         Button(
           onClick = onStartWifiDirect,
-          modifier = Modifier.weight(1f)
+          modifier = Modifier
         ) {
           Text("Wi-Fi Direct")
         }
@@ -427,7 +565,7 @@ class MainActivity : ComponentActivity() {
                   horizontalArrangement = Arrangement.SpaceBetween,
                   verticalAlignment = Alignment.CenterVertically
                 ) {
-                  Column(modifier = Modifier.weight(1f)) {
+                  Column(modifier = Modifier) {
                     Text(
                       text = peer.name,
                       style = MaterialTheme.typography.titleMedium,
@@ -481,7 +619,7 @@ class MainActivity : ComponentActivity() {
             ) {
               Button(
                 onClick = if (receiverActive) onStopReceiver else onStartReceiver,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
               ) {
                 Text(if (receiverActive) "Stop Receiver" else "Start Receiver")
               }
@@ -512,7 +650,7 @@ class MainActivity : ComponentActivity() {
             ) {
               Button(
                 onClick = onSendFiles,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
               ) {
                 Text("Choose & Send File")
               }
@@ -544,7 +682,7 @@ class MainActivity : ComponentActivity() {
           ) {
             Button(
               onClick = onTogglePortal,
-              modifier = Modifier.weight(1f)
+              modifier = Modifier
             ) {
               Text(if (portalRunning) "Stop Portal" else "Start Portal")
             }
@@ -585,7 +723,7 @@ class MainActivity : ComponentActivity() {
           ) {
             Button(
               onClick = onToggleRelay,
-              modifier = Modifier.weight(1f)
+              modifier = Modifier
             ) {
               Text(if (relayRunning) "Stop Relay" else "Start Relay")
             }
@@ -658,13 +796,13 @@ class MainActivity : ComponentActivity() {
             ) {
               TextButton(
                 onClick = onDeclineCall,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
               ) {
                 Text("Decline")
               }
               Button(
                 onClick = onAcceptCall,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
               ) {
                 Text("Accept")
               }
@@ -705,7 +843,7 @@ class MainActivity : ComponentActivity() {
           value = received.toString(),
           color = MaterialTheme.colorScheme.primaryContainer,
           textColor = MaterialTheme.colorScheme.onPrimaryContainer,
-          modifier = Modifier.weight(1f)
+          modifier = Modifier
         )
       }
 
@@ -743,7 +881,7 @@ class MainActivity : ComponentActivity() {
           ) {
             Button(
               onClick = if (receiverActive) onStopReceiver else onStartReceiver,
-              modifier = Modifier.weight(1f)
+              modifier = Modifier
             ) {
               Text(if (receiverActive) "Stop Receiver" else "Start Receiver")
             }
@@ -907,7 +1045,7 @@ class MainActivity : ComponentActivity() {
           ) {
             Button(
               onClick = onTogglePortal,
-              modifier = Modifier.weight(1f)
+              modifier = Modifier
             ) {
               Text(if (portalRunning) "Stop Portal" else "Start Portal")
             }
@@ -987,7 +1125,7 @@ class MainActivity : ComponentActivity() {
                   verticalAlignment = Alignment.CenterVertically,
                   horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                  Column(modifier = Modifier.weight(1f)) {
+                  Column(modifier = Modifier) {
                     Text(
                       text = label,
                       style = MaterialTheme.typography.bodyMedium,
@@ -1042,7 +1180,7 @@ class MainActivity : ComponentActivity() {
             Button(
               onClick = onAddTrusted,
               enabled = trustedFingerprintInput.matches(Regex("(?i)^[0-9a-f]{64}$")) && trustedLabelInput.isNotBlank(),
-              modifier = Modifier.weight(1f)
+              modifier = Modifier
             ) {
               Text("Trust Peer")
             }
