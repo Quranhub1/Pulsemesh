@@ -15,7 +15,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.wavelink.ui.MeshDashboardScreen
 import com.wavelink.ui.PeerUiItem
 import java.util.Locale
 
@@ -132,7 +131,27 @@ fun PulsemeshNavigation(
                                 Button(onDiscoverWifi, Modifier.fillMaxWidth()) { Text("Discover Wi-Fi Direct peers") }
                                 if (wifiGroupOwnerAddress.isNotBlank()) Text("Connected group owner: " + wifiGroupOwnerAddress)
                                 Text("Nearby Pulsemesh devices (" + discoveredPeers.size + ")", style = MaterialTheme.typography.titleMedium)
-                                MeshDashboardScreen(Modifier.fillMaxWidth(), discoveredPeers, relayCacheMb, onCall, onSendFiles)
+                                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF122743))) {
+                                    Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                                        Text("Relay storage", color = Color(0xFF65E7D2))
+                                        Text("%.1f MB / 250 MB".format(Locale.ROOT, relayCacheMb),
+                                            style = MaterialTheme.typography.titleLarge)
+                                    }
+                                }
+                                discoveredPeers.forEach { peer ->
+                                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF122743))) {
+                                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(peer.name + " • #" + peer.shortIdHex, fontWeight = FontWeight.SemiBold)
+                                            Text("Battery " + peer.batteryPercent + "% • " + peer.roleLabel + " • " + peer.rssi + " dBm",
+                                                style = MaterialTheme.typography.bodySmall)
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Button(onClick = onCall) { Text("Voice call") }
+                                                Button(onClick = onSendFiles) { Text("Send file") }
+                                            }
+                                        }
+                                    }
+                                }
+                                if (discoveredPeers.isEmpty()) Text("No nearby peers yet. Start Bluetooth discovery to find devices.")
                                 wifiPeers.forEach { peer ->
                                     Button({ onConnectWifi(peer) }, Modifier.fillMaxWidth()) {
                                         Text("Connect to " + peer.deviceName.ifBlank { peer.deviceAddress })
