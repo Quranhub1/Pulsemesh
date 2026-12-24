@@ -56,7 +56,6 @@ fun PulsemeshNavigation(
     onDeclineCall: (com.wavelink.voice.IncomingCall) -> Unit
 ) {
     val context = LocalContext.current
-    val context = LocalContext.current
     var page by rememberSaveable { mutableStateOf("welcome") }
     BackHandler(enabled = page != "welcome") { page = if (page == "home") "welcome" else "home" }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
