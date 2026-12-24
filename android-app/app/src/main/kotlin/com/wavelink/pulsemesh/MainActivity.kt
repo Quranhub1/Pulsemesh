@@ -19,17 +19,18 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.weight
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -175,24 +176,22 @@ private var pendingNotificationAction: (() -> Unit)? = null
        androidx.compose.material3.NavigationBar(
         containerColor = Color(0xFFFFFFFF), contentColor = Color(0xFF2457E6), tonalElevation = 10.dp
        ) {
-        listOf("Home", "Messages", "Calls", "Share", "Settings").forEach { tab ->
-         androidx.compose.material3.NavigationBarItem(
-          selected = selectedTab == tab,
-          onClick = { selectedTab = tab },
-          icon = {
-           Surface(shape = CircleShape, color = if (selectedTab == tab) Color(0xFFE2E9FF) else Color.Transparent) {
-            Text(when(tab) { "Home" -> "⌂"; "Messages" -> "✉"; "Calls" -> "☎"; "Share" -> "⇧"; else -> "⚙" },
-             modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-             style = MaterialTheme.typography.titleMedium,
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+         listOf("Home", "Messages", "Calls", "Share", "Settings").forEach { tab ->
+          TextButton(onClick = { selectedTab = tab }) {
+           Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Surface(shape = CircleShape, color = if (selectedTab == tab) Color(0xFFE2E9FF) else Color.Transparent) {
+             Text(when(tab) { "Home" -> "⌂"; "Messages" -> "✉"; "Calls" -> "☎"; "Share" -> "⇧"; else -> "⚙" },
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
+              style = MaterialTheme.typography.titleMedium,
+              color = if (selectedTab == tab) Color(0xFF2457E6) else Color(0xFF77819A))
+            }
+            Text(tab, style = MaterialTheme.typography.labelSmall,
+             fontWeight = if (selectedTab == tab) FontWeight.Bold else FontWeight.Normal,
              color = if (selectedTab == tab) Color(0xFF2457E6) else Color(0xFF77819A))
            }
-          },
-          label = { Text(tab, fontWeight = if (selectedTab == tab) FontWeight.SemiBold else FontWeight.Normal) },
-          colors = NavigationBarItemDefaults.colors(
-           selectedIconColor = Color(0xFF2457E6), selectedTextColor = Color(0xFF2457E6),
-           indicatorColor = Color.Transparent, unselectedIconColor = Color(0xFF77819A),
-           unselectedTextColor = Color(0xFF77819A))
-         )
+          }
+         }
         }
        }
       }
@@ -203,6 +202,29 @@ private var pendingNotificationAction: (() -> Unit)? = null
         .verticalScroll(rememberScrollState()),
        verticalArrangement = Arrangement.spacedBy(14.dp)
       ) {
+       androidx.compose.material3.Card(
+        modifier = Modifier.fillMaxWidth().clickable {
+         runCatching {
+          startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://joestechnologies.linkpc.net/")))
+         }.onFailure { status = "Could not open Joes Technologies website" }
+        },
+        shape = RoundedCornerShape(26.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF173B9A)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 5.dp)
+       ) {
+        Column(
+         Modifier.fillMaxWidth()
+          .background(Brush.linearGradient(listOf(Color(0xFF142B67), Color(0xFF2457E6), Color(0xFF008F95))))
+          .padding(horizontal = 20.dp, vertical = 22.dp),
+         verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+         Text("BUILT WITH PURPOSE", color = Color(0xFFBFD0FF), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+         Text("PULSEMESH", color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
+         Text("Developed by Joes Technologies Uganda", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+         Text("Independent connectivity. Built in Uganda.", color = Color(0xFFE1E9FF), style = MaterialTheme.typography.bodyMedium)
+         Text("JOES TECHNOLOGIES  ↗  VISIT WEBSITE", color = Color(0xFFFFD58A), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+        }
+       }
        Row(horizontalArrangement = Arrangement.SpaceBetween) {
         Column(Modifier.weight(1f)) {
          Text("P U L S E M E S H", style = MaterialTheme.typography.labelLarge, color = Color(0xFF2457E6), fontWeight = FontWeight.Bold)
@@ -257,7 +279,7 @@ private var pendingNotificationAction: (() -> Unit)? = null
          Text("Recent relay messages", style = MaterialTheme.typography.titleMedium)
          if (RelayRuntime.receivedMessages.isEmpty()) Text("No messages received yet.")
          RelayRuntime.receivedMessages.takeLast(30).reversed().forEach { msg ->
-          androidx.compose.material3.Card { Column(Modifier.padding(12.dp)) { Text(msg.senderShortId, style = MaterialTheme.typography.labelSmall); Text(msg.text) } }
+          androidx.compose.material3.Card { Column(Modifier.padding(12.dp)) { Text(msg.senderShortId, style = MaterialTheme.typography.labelSmall); Text(msg.text.toString()) } }
          }
         }
         "Calls" -> {
