@@ -18,6 +18,7 @@ import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,7 +48,10 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.size
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.wavelink.discovery.BlePeerAdvertiser
@@ -218,6 +222,7 @@ private var pendingNotificationAction: (() -> Unit)? = null
           .padding(horizontal = 20.dp, vertical = 22.dp),
          verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
+         Image(painter = painterResource(R.drawable.pulsemesh_brand), contentDescription = "Pulsemesh logo", modifier = Modifier.size(76.dp), contentScale = ContentScale.Fit)
          Text("BUILT WITH PURPOSE", color = Color(0xFFBFD0FF), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
          Text("PULSEMESH", color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
          Text("Developed by Joes Technologies Uganda", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -225,7 +230,8 @@ private var pendingNotificationAction: (() -> Unit)? = null
          Text("JOES TECHNOLOGIES  ↗  VISIT WEBSITE", color = Color(0xFFFFD58A), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
         }
        }
-       Row(horizontalArrangement = Arrangement.SpaceBetween) {
+       Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Image(painter = painterResource(R.drawable.pulsemesh_brand), contentDescription = "Pulsemesh", modifier = Modifier.size(44.dp), contentScale = ContentScale.Fit)
         Column(Modifier.weight(1f)) {
          Text("P U L S E M E S H", style = MaterialTheme.typography.labelLarge, color = Color(0xFF2457E6), fontWeight = FontWeight.Bold)
          Text(selectedTab, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color(0xFF17213B))
