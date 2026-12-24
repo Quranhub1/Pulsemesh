@@ -155,7 +155,12 @@ fun PulsemeshNavigation(
                                 Button(onDiscoverWifi, Modifier.fillMaxWidth()) { Text("Discover Wi-Fi Direct peers") }
                                 if (wifiGroupOwnerAddress.isNotBlank()) Text("Connected group owner: " + wifiGroupOwnerAddress)
                                 Text("Nearby Pulsemesh devices (" + discoveredPeers.size + ")", style = MaterialTheme.typography.titleMedium)
-                                PeerRadar(peers = discoveredPeers)
+                                PeerRadar(peers = discoveredPeers + wifiPeers.filterNot { wifi ->
+                                    discoveredPeers.any { it.deviceAddress.equals(wifi.deviceAddress, ignoreCase = true) }
+                                }.map { wifi ->
+                                    PulsemeshPeerUiItem(wifi.deviceAddress, wifi.deviceName.ifBlank { "Wi-Fi Direct peer" },
+                                        "wifi", -1, "Wi-Fi Direct", -65)
+                                })
                                 Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF122743))) {
                                     Column(Modifier.fillMaxWidth().padding(14.dp)) {
                                         Text("Relay storage", color = Color(0xFF65E7D2))
