@@ -1,0 +1,401 @@
+package com.wavelink.voice
+
+import com.wavelink.security.EphemeralSecureSession
+import java.io.Closeable
+import java.net.ServerSocket
+import java.security.PrivateKey
+import java.security.PublicKey
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+
+/** Handles the media side of a call; the voice engine implements this. */
+interface VoiceCallHandle {
+    fun stop()
+}
+
+class UdpVoiceCallHandle(private val engine: UdpVoiceEngine) : VoiceCallHandle {
+    override fun stop() = engine.stopCall()
+}
+
+sealed interface CallState {
+    object Idle : CallState
+    data class Ringing(val callId: UUID, val peerShortId: Int, val peerHost: String) : CallState
+    data class Connected(val callId: UUID, val peerShortId: Int, val peerHost: String) : CallState
+    data class Ended(val callId: UUID?, val reason: String) : CallState
+}
+
+data class IncomingCall(
+    val callId: UUID,
+    val senderShortId: Int,
+    val senderIp: String,
+    val senderUdpPort: Int,
+    val codecId: Int,
+    val sampleRateHz: Int,
+    val channel: SecureSignalChannel
+)
+
+/**
+ * Coordinates one signed, encrypted call: signaling over [SecureSignalChannel] and media via a
+ * [VoiceCallHandle] (normally [UdpVoiceCallHandle]).
+ *
+ * Only one call is active at a time. Incoming invites are delivered to [onIncoming]; the caller
+ * must invoke [acceptIncoming] or [declineIncoming]. Outgoing calls wait for ACCEPT/DECLINE and
+ * then start media on the same authenticated session. The signaling channel stays open for BYE.
+ */
+class CallManager(
+    private val localShortId: Int,
+    private val signalPort: Int,
+    private val identityPrivateKey: PrivateKey,
+    private val identityPublicKey: PublicKey,
+    private val trustedFingerprintForClient: (clientIp: String) -> String?,
+    private val createVoiceCall: (
+        peerHost: String,
+        peerShortId: Int,
+        session: EphemeralSecureSession,
+        udpPort: Int,
+        onError: (Exception) -> Unit
+    ) -> VoiceCallHandle?,
+    private val onState: (CallState) -> Unit,
+    private val onIncoming: (IncomingCall) -> Unit,
+    private val onError: (Exception) -> Unit
+) : Closeable {
+    private data class ActiveCall(
+        val callId: UUID,
+        val channel: SecureSignalChannel,
+        val handle: VoiceCallHandle,
+        val peerShortId: Int,
+        val peerHost: String,
+        val outgoing: Boolean
+    )
+
+    @Volatile
+    private var serverSocket: ServerSocket? = null
+
+    @Volatile
+    private var acceptThread: Thread? = null
+
+    private val active = AtomicReference<ActiveCall?>()
+    private val running = AtomicBoolean(false)
+
+    val isActive: Boolean get() = active.get() != null
+
+    fun start() {
+        if (!running.compareAndSet(false, true)) return
+        val socket = ServerSocket(signalPort)
+        serverSocket = socket
+        acceptThread = Thread { acceptLoop(socket) }.apply {
+            isDaemon = true
+            start()
+        }
+        onState(CallState.Idle)
+    }
+
+    override fun close() {
+        running.set(false)
+        runCatching { serverSocket?.close() }
+        serverSocket = null
+        active.get()?.let { endIt(it, "manager closed") }
+        acceptThread?.interrupt()
+        acceptThread = null
+    }
+
+    fun callPeer(
+        peerHost: String,
+        peerShortId: Int,
+        peerSignalPort: Int,
+        expectedFingerprint: String,
+        callerIp: String,
+        udpPort: Int,
+        codecId: Int,
+        sampleRateHz: Int,
+        timeoutMs: Long = 15_000L
+    ): Boolean {
+        if (active.get() != null) {
+            onError(IllegalStateException("Already in a call"))
+            return false
+        }
+        val callId = UUID.randomUUID()
+        val thread = Thread({
+            val channel = try {
+                SecureSignalChannel.connect(
+                    peerHost,
+                    peerSignalPort,
+                    identityPrivateKey,
+                    identityPublicKey,
+                    expectedFingerprint,
+                    isInitiator = true,
+                    timeoutMs = timeoutMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                )
+            } catch (error: Exception) {
+                onError(error)
+                return@Thread
+            }
+
+            val invite = CallSignal(
+                type = CallSignalType.INVITE,
+                callId = callId,
+                senderShortId = localShortId,
+                recipientShortId = peerShortId,
+                senderIp = callerIp,
+                senderUdpPort = udpPort,
+                codecId = codecId,
+                sampleRateHz = sampleRateHz,
+                createdAtMs = System.currentTimeMillis()
+            )
+            if (!sendSafely(channel, invite)) {
+                runCatching { channel.close() }
+                return@Thread
+            }
+
+            val deadline = System.currentTimeMillis() + timeoutMs
+            var accept: CallSignal? = null
+            while (System.currentTimeMillis() < deadline) {
+                val reply = try {
+                    channel.receive()
+                } catch (error: Exception) {
+                    onError(error)
+                    runCatching { channel.close() }
+                    return@Thread
+                }
+                if (reply == null) {
+                    runCatching { channel.close() }
+                    return@Thread
+                }
+                if (reply.callId != callId) continue
+                when (reply.type) {
+                    CallSignalType.ACCEPT -> {
+                        accept = reply
+                        break
+                    }
+                    CallSignalType.DECLINE,
+                    CallSignalType.BYE -> {
+                        runCatching { channel.close() }
+                        onState(CallState.Ended(callId, reply.type.name))
+                        return@Thread
+                    }
+                    else -> Unit
+                }
+            }
+
+            val acceptSignal = accept
+            if (acceptSignal == null) {
+                runCatching { channel.close() }
+                onState(CallState.Ended(callId, "timeout"))
+                return@Thread
+            }
+
+            val handle = createVoiceCall(
+                peerHost,
+                peerShortId,
+                channel.session(),
+                acceptSignal.senderUdpPort,
+                ::onVoiceError
+            ) ?: run {
+                runCatching { channel.close() }
+                onState(CallState.Ended(callId, "voice unavailable"))
+                return@Thread
+            }
+            val activeCall = ActiveCall(
+                callId = callId,
+                channel = channel,
+                handle = handle,
+                peerShortId = peerShortId,
+                peerHost = peerHost,
+                outgoing = true
+            )
+            active.set(activeCall)
+            onState(CallState.Connected(callId, peerShortId, peerHost))
+
+            while (running.get() && active.get() === activeCall) {
+                val signal = try {
+                    channel.receive()
+                } catch (_: Exception) {
+                    break
+                }
+                if (signal == null || signal.type == CallSignalType.BYE || signal.callId != callId) break
+            }
+            endIt(activeCall, "call ended")
+        }, "pulsemesh-call-outgoing").apply {
+            isDaemon = true
+            start()
+        }
+        return true
+    }
+
+    fun acceptIncoming(call: IncomingCall, udpPort: Int): Boolean {
+        if (active.get() != null) {
+            declineIncoming(call, "already in a call")
+            return false
+        }
+        val handle = createVoiceCall(
+            call.senderIp,
+            call.senderShortId,
+            call.channel.session(),
+            udpPort,
+            ::onVoiceError
+        ) ?: run {
+            declineIncoming(call, "voice unavailable")
+            return false
+        }
+        val activeCall = ActiveCall(
+            callId = call.callId,
+            channel = call.channel,
+            handle = handle,
+            peerShortId = call.senderShortId,
+            peerHost = call.senderIp,
+            outgoing = false
+        )
+        active.set(activeCall)
+
+        val accept = CallSignal(
+            type = CallSignalType.ACCEPT,
+            callId = call.callId,
+            senderShortId = localShortId,
+            recipientShortId = call.senderShortId,
+            senderIp = "",
+            senderUdpPort = udpPort,
+            codecId = call.codecId,
+            sampleRateHz = call.sampleRateHz,
+            createdAtMs = System.currentTimeMillis()
+        )
+        if (!sendSafely(call.channel, accept)) {
+            endIt(activeCall, "accept failed")
+            return false
+        }
+        onState(CallState.Connected(call.callId, call.senderShortId, call.senderIp))
+
+        Thread {
+            while (running.get() && active.get() === activeCall) {
+                val signal = try {
+                    call.channel.receive()
+                } catch (_: Exception) {
+                    break
+                }
+                if (signal == null || signal.type == CallSignalType.BYE || signal.callId != call.callId) break
+            }
+            endIt(activeCall, "call ended")
+        }.apply {
+            isDaemon = true
+            start()
+        }
+        return true
+    }
+
+    fun declineIncoming(call: IncomingCall, reason: String = "declined") {
+        try {
+            call.channel.send(
+                CallSignal(
+                    type = CallSignalType.DECLINE,
+                    callId = call.callId,
+                    senderShortId = localShortId,
+                    recipientShortId = call.senderShortId,
+                    senderIp = "",
+                    senderUdpPort = 0,
+                    codecId = 0,
+                    sampleRateHz = 0,
+                    createdAtMs = System.currentTimeMillis()
+                )
+            )
+        } catch (_: Exception) {
+            // The peer may already be gone.
+        }
+        runCatching { call.channel.close() }
+        onState(CallState.Ended(call.callId, reason))
+    }
+
+    fun hangup() {
+        active.get()?.let { endIt(it, "hung up") }
+    }
+
+    private fun acceptLoop(socket: ServerSocket) {
+        while (running.get() && !socket.isClosed) {
+            val client = try {
+                socket.accept()
+            } catch (error: Exception) {
+                if (running.get()) onError(error)
+                break
+            }
+            val clientIp = runCatching { client.inetAddress?.hostAddress.orEmpty() }.getOrDefault("")
+            val fingerprint = trustedFingerprintForClient(clientIp)
+            if (fingerprint == null) {
+                runCatching { client.close() }
+                continue
+            }
+            val channel = try {
+                SecureSignalChannel.accept(
+                    client,
+                    identityPrivateKey,
+                    identityPublicKey,
+                    fingerprint,
+                    timeoutMs = 5_000
+                )
+            } catch (_: Exception) {
+                null
+            } ?: continue
+
+            val signal = try {
+                channel.receive()
+            } catch (error: Exception) {
+                onError(error)
+                runCatching { channel.close() }
+                continue
+            }
+            if (signal == null) {
+                runCatching { channel.close() }
+                continue
+            }
+            if (signal.type != CallSignalType.INVITE) {
+                runCatching { channel.close() }
+                continue
+            }
+            if (active.get() != null) {
+                declineIncoming(
+                    IncomingCall(
+                        signal.callId,
+                        signal.senderShortId,
+                        signal.senderIp,
+                        signal.senderUdpPort,
+                        signal.codecId,
+                        signal.sampleRateHz,
+                        channel
+                    ),
+                    "already in a call"
+                )
+            } else {
+                onIncoming(
+                    IncomingCall(
+                        signal.callId,
+                        signal.senderShortId,
+                        signal.senderIp,
+                        signal.senderUdpPort,
+                        signal.codecId,
+                        signal.sampleRateHz,
+                        channel
+                    )
+                )
+            }
+        }
+    }
+
+    private fun onVoiceError(error: Exception) {
+        active.get()?.let { endIt(it, "voice error: ${error.message ?: error.javaClass.simpleName}") }
+        onError(error)
+    }
+
+    private fun sendSafely(channel: SecureSignalChannel, signal: CallSignal): Boolean = try {
+        channel.send(signal)
+        true
+    } catch (error: Exception) {
+        onError(error)
+        false
+    }
+
+    private fun endIt(call: ActiveCall, reason: String) {
+        if (active.compareAndSet(call, null)) {
+            runCatching { call.handle.stop() }
+            runCatching { call.channel.close() }
+            onState(CallState.Ended(call.callId, reason))
+        }
+    }
+}

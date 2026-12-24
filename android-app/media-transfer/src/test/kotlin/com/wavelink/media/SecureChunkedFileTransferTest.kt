@@ -3,6 +3,8 @@ package com.wavelink.media
 import com.wavelink.security.EphemeralSecureSession
 import com.wavelink.security.AuthenticatedPeerHandshake
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -152,4 +154,116 @@ class SecureChunkedFileTransferTest {
             root.deleteRecursively()
         }
     }
+
+    @Test
+    fun corruptPartialOfExpectedLengthIsDiscardedAndSenderRetries() {
+        val root = Files.createTempDirectory("pulsemesh-secure-corrupt-partial").toFile()
+        val destinationDir = File(root, "received").apply { mkdirs() }
+        val source = File(root, "payload.bin")
+        val expected = ByteArray(180_123) { index -> (index * 31).toByte() }
+        source.writeBytes(expected)
+        // Same length as a legitimate resume point, but with the wrong bytes. Without recovery
+        // the receiver would resume into the corruption and fail on every retry.
+        File(destinationDir, "payload.bin.part").writeBytes(ByteArray(4096) { 0x5a })
+
+        val identities = pairedIdentities()
+        val senderFingerprint = AuthenticatedPeerHandshake.fingerprint(identities.first.public)
+        val receiverFingerprint = AuthenticatedPeerHandshake.fingerprint(identities.second.public)
+        val port = freePort()
+        val completed = CountDownLatch(1)
+        val errors = AtomicReference<Exception?>()
+        val received = AtomicReference<File?>()
+        val receiver = SecureChunkedFileTransfer(chunkSizeBytes = 8192)
+        val sender = SecureChunkedFileTransfer(chunkSizeBytes = 8192)
+        try {
+            receiver.startAuthenticatedReceiver(
+                port = port,
+                outputDir = destinationDir,
+                identityPrivateKey = identities.second.private,
+                identityPublicKey = identities.second.public,
+                trustedFingerprintForClient = { senderFingerprint },
+                onFileComplete = {
+                    received.set(it)
+                    completed.countDown()
+                },
+                onError = {
+                    errors.compareAndSet(null, it)
+                    completed.countDown()
+                }
+            )
+            sender.sendFileAuthenticated(
+                host = "127.0.0.1",
+                port = port,
+                file = source,
+                identityPrivateKey = identities.first.private,
+                identityPublicKey = identities.first.public,
+                expectedFingerprint = receiverFingerprint,
+                maxAttempts = 3
+            )
+            assertTrue("Transfer did not complete after restart", completed.await(10, TimeUnit.SECONDS))
+            assertNull("Receiver reported an error", errors.get())
+            assertArrayEquals(expected, received.get()!!.readBytes())
+            assertFalse("Corrupt partial should have been discarded", File(destinationDir, "payload.bin.part").exists())
+        } finally {
+            receiver.close()
+            sender.close()
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun retryAfterSuccessfulCompletionIsIdempotent() {
+        val root = Files.createTempDirectory("pulsemesh-secure-idempotent").toFile()
+        val destinationDir = File(root, "received").apply { mkdirs() }
+        val source = File(root, "payload.bin")
+        val expected = ByteArray(97_531) { index -> (index * 17).toByte() }
+        source.writeBytes(expected)
+        val identities = pairedIdentities()
+        val port = freePort()
+        val receiver = SecureChunkedFileTransfer(chunkSizeBytes = 4096)
+        val sender = SecureChunkedFileTransfer(chunkSizeBytes = 4096)
+        try {
+            receiver.startAuthenticatedReceiver(
+                port = port,
+                outputDir = destinationDir,
+                identityPrivateKey = identities.second.private,
+                identityPublicKey = identities.second.public,
+                trustedFingerprintForClient = { AuthenticatedPeerHandshake.fingerprint(identities.first.public) },
+                onFileComplete = {},
+                onError = { error -> throw error }
+            )
+            repeat(2) {
+                sender.sendFileAuthenticated(
+                    host = "127.0.0.1",
+                    port = port,
+                    file = source,
+                    identityPrivateKey = identities.first.private,
+                    identityPublicKey = identities.first.public,
+                    expectedFingerprint = AuthenticatedPeerHandshake.fingerprint(identities.second.public)
+                )
+            }
+            assertArrayEquals(expected, File(destinationDir, "payload.bin").readBytes())
+        } finally {
+            receiver.close()
+            sender.close()
+            root.deleteRecursively()
+        }
+    }
+
+    private fun pairedIdentities(): Pair<KeyPair, KeyPair> = identity() to identity()
+
+    @Test
+    fun quotaRejectsOverflowAndAllowsRelease() {
+        val quota = SecureChunkedFileTransfer.ByteArrayQuota(100)
+        assertTrue(quota.reserve(60))
+        assertFalse("Quota should reject the second overlapping transfer", quota.reserve(60))
+        quota.release(60)
+        assertTrue(quota.reserve(60))
+        quota.release(60)
+        assertTrue(quota.reserve(100))
+        assertFalse(quota.reserve(1))
+    }
+
+    private fun availablePort(): Int =
+        ServerSocket(0).use { it.localPort }
 }

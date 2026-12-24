@@ -7,11 +7,16 @@ Pulsemesh is an offline-first Android mesh communication prototype. The reposito
 Requirements: JDK 17, Android SDK Platform 35, and Android Build Tools installed.
 
 ```bash
-gradle :android-app:app:assembleDebug
-gradle :shared-protocol:test
-gradle :android-app:security-vault:testDebugUnitTest
-gradle :android-app:media-transfer:testDebugUnitTest
+./gradlew :android-app:app:assembleDebug
+./gradlew :shared-protocol:test
+./gradlew :android-app:security-vault:testDebugUnitTest
+./gradlew :android-app:media-transfer:testDebugUnitTest
+./gradlew :android-app:voice-engine:testDebugUnitTest
+./gradlew :android-app:relay-cache:testDebugUnitTest
+./gradlew :android-app:app:lintDebug
 ```
+
+The Gradle wrapper is committed. GitHub Actions runs every module’s tests, Android lint, and debug/release builds.
 
 The installable debug APK is produced at `android-app/app/build/outputs/apk/debug/app-debug.apk`. GitHub Actions runs the Android build and unit tests on pushes and pull requests.
 
@@ -25,6 +30,14 @@ For secure file transfer, form a Wi-Fi Direct group. On the group-owner device, 
 
 For browser-based sharing, choose files through Android's system document picker, start the local portal, and open one of the displayed tokenized URLs from another device on the same trusted Wi-Fi network. The portal supports read-only downloads of selected files.
 
+## What is wired now
+
+- Voice calls over Wi-Fi Direct: an outgoing call to the connected group owner and incoming invite accept/decline use the authenticated signaling channel, the jitter buffer, and an optional interim 8-bit logarithmic codec (PCM by default through the app API). The app prompts for `RECORD_AUDIO`; calls still need a foreground service for background reliability, and production Opus/congestion control remain future work.
+- Secure file transfer: the group owner can start/stop the authenticated receiver, and a client can secure-send the newest file in the local share folder. Receivers discard corrupt partials and ask the sender to restart, aggregate quotas and an overall deadline bound resources, and successful sends retry safely with idempotent completion.
+- Trust: any trusted peer can be forgotten from the registry/UI; the single-selected-pin model and per-peer consent prompt remain production work.
+- Browser portal: tokens expire, per-IP rate limits apply, responses include CSP/referrer policy, single byte ranges are supported with `206`/`416` responses, and the portal can bind to a chosen interface. It remains plain HTTP with the token in the URL by design.
+- Relay: signed envelopes, the forwarder/deduplication/TTL/hop logic, a JVM-tested TCP transport/`RelayNode`, a persistent `RelayCacheStore`, and an encrypted-at-rest cache wrapper are implemented. The app exposes a relay listener toggle using the encrypted cache; relay peer configuration and a client send/broadcast UI are not wired yet.
+
 ## Security foundations and limitations
 
 The `security-vault` module contains an experimental ephemeral transport session using P-256 ECDH, HKDF-SHA256, and AES-256-GCM. It derives separate directional keys, authenticates packet sequence metadata, enforces in-order delivery for streams, and uses a separate 64-packet replay window for datagrams so limited reordering/loss is tolerated while replays and modified ciphertext are rejected. Unit tests cover bidirectional encryption and tamper/replay rejection.
@@ -35,10 +48,10 @@ Additional limitations:
 
 - Wi-Fi Direct connection state is lifecycle-aware, but group formation and address discovery vary by Android vendor and require hardware testing.
 - The browser portal is read-only and uses a random per-session access token. The token is carried in the shared URL; anyone holding that URL can download the shared files. The portal uses plain HTTP, so the token and file contents are not encrypted in transit. Start it only on a trusted local network.
-- The standalone Wi-Fi TCP message primitive still supports a legacy plaintext mode when callers omit secure-session handling; do not use that mode for sensitive data. The secure chunked file-transfer path has no plaintext fallback. The voice engine now accepts an authenticated session and encrypts the complete UDP mesh header plus PCM frame using separate datagram keys and a 64-packet replay window that tolerates reordering/loss. The app does not yet establish or pass a voice session to the call UI; calls remain unavailable until signaling and session lifecycle are wired. The replay window only permits bounded out-of-order decryption; a playback jitter/reordering buffer is still required for clean audio.
+- The standalone Wi-Fi TCP message primitive still supports a legacy plaintext mode when callers omit secure-session handling; do not use that mode for sensitive data. The secure chunked file-transfer path has no plaintext fallback. The voice engine encrypts the complete UDP mesh header plus encoded frame using separate datagram keys and a 64-packet replay window that tolerates reordering/loss; the app now passes a pinned session to the call UI. The replay window only permits bounded out-of-order decryption, and the jitter buffer handles playback reordering/loss, but this is not a production congestion or adaptive-jitter-management stack.
 
-- Voice still sends uncompressed raw PCM and does not yet implement a production codec, jitter buffer, congestion control, or call-signaling protocol.
-- The current secure receive UI accepts a single selected peer fingerprint for incoming sessions. Add a per-peer authorization/consent prompt before production use, especially when supporting multiple peers.
-- A production release still needs background-service lifecycle handling, hardened transfer quotas, device-to-device integration tests across Android vendors, and a production voice codec/jitter/congestion stack.
+- The default UI voice path uses uncompressed PCM; `LogarithmicCodec` is available through the engine API as an interim 8-bit option, not Opus. Production still needs a native Opus integration, congestion control, and a full call-signaling/hold/foreground-service lifecycle.
+- The secure receive and incoming-call UI accepts a single selected peer fingerprint for incoming sessions. Add a per-peer authorization/consent prompt and multi-peer revocation UX before production use, especially when supporting multiple peers. Individual trusted pins can now be removed from the registry/UI.
+- A production release still needs foreground-service lifecycle handling, at-rest encryption for shared files (the relay cache is encrypted when the relay node runs), HTTPS for the portal (or a clearly scoped trusted-LAN guarantee), relay peer configuration and a client send/broadcast UI, hardened cross-module quotas, device-to-device integration tests across Android vendors, and a production voice codec/jitter/congestion stack.
 
 Do not expose the local portal or transport ports to untrusted networks.

@@ -8,6 +8,7 @@ import java.io.FileInputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.NetworkInterface
 import java.net.SocketException
 import java.net.URLDecoder
@@ -15,6 +16,7 @@ import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadFactory
 import java.util.concurrent.ThreadPoolExecutor
@@ -24,12 +26,17 @@ import java.util.concurrent.atomic.AtomicBoolean
 /** Read-only, token-protected HTTP portal. Start only on a trusted local network. */
 class LocalBrowserPortalServer(
     private val sharedDir: File,
-    private val port: Int = MeshProtocol.DEFAULT_WEB_PORTAL_PORT
+    private val port: Int = MeshProtocol.DEFAULT_WEB_PORTAL_PORT,
+    private val bindAddress: String? = null,
+    private val tokenTtlMs: Long = DEFAULT_TOKEN_TTL_MS,
+    private val maxRequestsPerMinute: Int = DEFAULT_MAX_REQUESTS_PER_MINUTE
 ) : AutoCloseable {
     private val running = AtomicBoolean(false)
     /** Per-instance bearer secret; share it only with devices allowed to access this portal. */
     val accessToken: String = ByteArray(32).also(SecureRandom()::nextBytes)
         .joinToString("") { "%02x".format(java.util.Locale.ROOT, it) }
+    private val tokenExpiresAtMs = System.currentTimeMillis() + tokenTtlMs
+    private val requestWindows = ConcurrentHashMap<String, RequestWindow>()
     @Volatile private var serverSocket: java.net.ServerSocket? = null
     @Volatile private var acceptThread: Thread? = null
     @Volatile private var clientExecutor: ThreadPoolExecutor? = null
@@ -37,13 +44,17 @@ class LocalBrowserPortalServer(
     @Synchronized
     fun start() {
         if (running.get()) return
-        require(port in 1..65535) { "Port must be between 1 and 65535" }
+        require(port in 0..65535) { "Port must be between 0 and 65535" }
         require(sharedDir.exists() || sharedDir.mkdirs()) { "Could not create shared directory" }
         require(sharedDir.isDirectory) { "Shared path is not a directory" }
         val socket = java.net.ServerSocket()
         try {
             socket.reuseAddress = true
-            socket.bind(java.net.InetSocketAddress(port))
+            val bindHost = bindAddress?.let { InetAddress.getByName(it) }
+            socket.bind(
+                if (bindHost != null) java.net.InetSocketAddress(bindHost, port)
+                else java.net.InetSocketAddress(port)
+            )
             val executor = ThreadPoolExecutor(
                 4, 4, 0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue(16),
                 ThreadFactory { task -> Thread(task, "wavelink-browser-client").apply { isDaemon = true } },
@@ -80,6 +91,9 @@ class LocalBrowserPortalServer(
     override fun close() = stop()
     fun isRunning(): Boolean = running.get()
 
+    /** The actual bound port (useful when constructed with port 0). */
+    val actualPort: Int get() = serverSocket?.localPort ?: -1
+
     fun getLocalIpv4Addresses(): List<String> {
         val result = mutableListOf<String>()
         val interfaces = NetworkInterface.getNetworkInterfaces() ?: return result
@@ -87,7 +101,7 @@ class LocalBrowserPortalServer(
             try {
                 if (!networkInterface.isUp || networkInterface.isLoopback) continue
                 for (address in networkInterface.inetAddresses) {
-                    if (!address.isLoopbackAddress && address is Inet4Address) result.add(address.hostAddress)
+                    if (!address.isLoopbackAddress && address is Inet4Address) address.hostAddress?.let { result.add(it) }
                 }
             } catch (_: SocketException) {
                 // Interfaces may disappear during Wi-Fi transitions.
@@ -129,6 +143,16 @@ class LocalBrowserPortalServer(
                     sendText(out, 405, "Method Not Allowed", "Only GET is supported.")
                     return
                 }
+                val clientIp = runCatching { client.inetAddress?.hostAddress.orEmpty() }.getOrDefault("unknown")
+                if (!allowRequest(clientIp)) {
+                    sendTooManyRequests(out)
+                    return
+                }
+                if (System.currentTimeMillis() >= tokenExpiresAtMs) {
+                    sendText(out, 401, "Unauthorized", "Portal access expired; restart the portal for a new token.")
+                    return
+                }
+                val headers = LinkedHashMap<String, String>()
                 var count = 0
                 while (true) {
                     val line = readHttpLine(input, 8192)
@@ -141,6 +165,10 @@ class LocalBrowserPortalServer(
                         sendText(out, 400, "Bad Request", "Invalid HTTP headers.")
                         return
                     }
+                    val separator = line.indexOf(':')
+                    val name = line.substring(0, separator).trim().lowercase()
+                    val value = line.substring(separator + 1).trim()
+                    if (name == "range") headers["range"] = value
                 }
                 val target = parts[1]
                 if (!target.startsWith("/") || target.startsWith("//")) {
@@ -169,7 +197,8 @@ class LocalBrowserPortalServer(
                 }
                 when {
                     decoded == "/" || decoded == "/index.html" -> serveIndex(out)
-                    decoded.startsWith("/download/") -> serveDownload(out, decoded.removePrefix("/download/"))
+                    decoded.startsWith("/download/") ->
+                        serveDownload(out, decoded.removePrefix("/download/"), headers["range"])
                     else -> sendText(out, 404, "Not Found", "Requested resource was not found.")
                 }
             } catch (_: Exception) {
@@ -207,7 +236,7 @@ class LocalBrowserPortalServer(
         sendResponse(out, 200, "OK", "text/html; charset=utf-8", html.toByteArray(StandardCharsets.UTF_8))
     }
 
-    private fun serveDownload(out: OutputStream, name: String) {
+    private fun serveDownload(out: OutputStream, name: String, rangeHeader: String?) {
         if (name.isBlank() || name == "." || name == ".." || name.contains('/') ||
             name.contains('\\') || name.any { it == '\u0000' }) {
             sendText(out, 400, "Bad Request", "Invalid file path.")
@@ -222,23 +251,110 @@ class LocalBrowserPortalServer(
         val safeName = file.name.map {
             if (it.code in 0x20..0x7E && it != '"' && it != '\\' && it != ';') it else '_'
         }.joinToString("").ifBlank { "download" }
+        val totalLength = file.length()
+        val range = parseRange(rangeHeader, totalLength)
+        if (range == null) {
+            sendFullFile(out, file, safeName, totalLength)
+            return
+        }
+        if (range is RangeSpec.Invalid) {
+            sendRangeError(out, totalLength)
+            return
+        }
+        val responseRange = range as RangeSpec.Single
+        val start = responseRange.start
+        val end = responseRange.end
+        val contentLength = end - start + 1
         val headers = buildString {
-            append("HTTP/1.1 200 OK\r\n")
+            append("HTTP/1.1 206 Partial Content\r\n")
             append("Content-Type: ${mimeType(file.name)}\r\n")
-            append("Content-Length: ${file.length()}\r\n")
+            append("Content-Length: $contentLength\r\n")
+            append("Accept-Ranges: bytes\r\n")
+            append("Content-Range: bytes $start-$end/$totalLength\r\n")
             append("Content-Disposition: attachment; filename=\"$safeName\"\r\n")
             append("X-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n")
         }
         out.write(headers.toByteArray(StandardCharsets.US_ASCII))
+        streamRange(out, file, start, contentLength)
+    }
+
+    private fun sendFullFile(out: OutputStream, file: File, safeName: String, totalLength: Long) {
+        val headers = buildString {
+            append("HTTP/1.1 200 OK\r\n")
+            append("Content-Type: ${mimeType(file.name)}\r\n")
+            append("Content-Length: $totalLength\r\n")
+            append("Accept-Ranges: bytes\r\n")
+            append("Content-Disposition: attachment; filename=\"$safeName\"\r\n")
+            append("X-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n")
+        }
+        out.write(headers.toByteArray(StandardCharsets.US_ASCII))
+        streamRange(out, file, 0L, totalLength)
+    }
+
+    private fun streamRange(out: OutputStream, file: File, start: Long, contentLength: Long) {
         FileInputStream(file).use { stream ->
+            stream.channel.position(start)
             val buffer = ByteArray(64 * 1024)
-            while (true) {
-                val read = stream.read(buffer)
+            var remaining = contentLength
+            while (remaining > 0) {
+                val read = stream.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
                 if (read < 0) break
-                if (read > 0) out.write(buffer, 0, read)
+                out.write(buffer, 0, read)
+                remaining -= read
             }
         }
         out.flush()
+    }
+
+    private sealed interface RangeSpec {
+        data class Single(val start: Long, val end: Long) : RangeSpec
+        data object Invalid : RangeSpec
+    }
+
+    /**
+     * Parses a single HTTP byte range. Multi-range requests are intentionally not supported and
+     * fall back to a full representation (the client can issue separate requests).
+     */
+    private fun parseRange(header: String?, totalLength: Long): RangeSpec? {
+        if (header == null) return null
+        val value = header.trim()
+        if (!value.startsWith("bytes=", ignoreCase = true)) return RangeSpec.Invalid
+        val spec = value.substring("bytes=".length).trim()
+        if (spec.isEmpty()) return RangeSpec.Invalid
+        if (spec.contains(',')) return null // Multi-range: serve the full representation.
+        val parts = spec.split('-')
+        if (parts.size != 2) return RangeSpec.Invalid
+        val first = parts[0].trim()
+        val last = parts[1].trim()
+        return when {
+            first.isEmpty() -> {
+                val suffixLength = last.toLongOrNull() ?: return RangeSpec.Invalid
+                if (suffixLength <= 0 || totalLength == 0L) return RangeSpec.Invalid
+                val start = (totalLength - suffixLength).coerceAtLeast(0L)
+                RangeSpec.Single(start, totalLength - 1)
+            }
+            else -> {
+                val start = first.toLongOrNull() ?: return RangeSpec.Invalid
+                val end = if (last.isEmpty()) totalLength - 1 else last.toLongOrNull() ?: return RangeSpec.Invalid
+                if (totalLength == 0L || start < 0L || end < start || start >= totalLength) {
+                    RangeSpec.Invalid
+                } else {
+                    RangeSpec.Single(start, minOf(end, totalLength - 1))
+                }
+            }
+        }
+    }
+
+    private fun sendRangeError(out: OutputStream, totalLength: Long) {
+        val headers = "HTTP/1.1 416 Range Not Satisfiable\r\n" +
+            "Content-Range: bytes */$totalLength\r\n" +
+            "Accept-Ranges: bytes\r\n" +
+            "Content-Length: 0\r\n" +
+            "X-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+        runCatching {
+            out.write(headers.toByteArray(StandardCharsets.US_ASCII))
+            out.flush()
+        }
     }
 
     private fun sendText(out: OutputStream, code: Int, status: String, message: String) =
@@ -246,6 +362,8 @@ class LocalBrowserPortalServer(
 
     private fun sendResponse(out: OutputStream, code: Int, status: String, type: String, body: ByteArray) {
         val headers = "HTTP/1.1 $code $status\r\nContent-Type: $type\r\nContent-Length: ${body.size}\r\n" +
+            "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'\r\n" +
+            "Referrer-Policy: no-referrer\r\n" +
             "X-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
         out.write(headers.toByteArray(StandardCharsets.US_ASCII))
         out.write(body)
@@ -289,5 +407,28 @@ class LocalBrowserPortalServer(
             '\'' -> append("&#39;")
             else -> append(ch)
         }
+    }
+
+    private fun allowRequest(clientIp: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (maxRequestsPerMinute <= 0) return true
+        val current = requestWindows[clientIp]
+        val window = if (current == null || nowMs - current.startMs >= RATE_LIMIT_WINDOW_MS) {
+            RequestWindow(nowMs, 1)
+        } else {
+            RequestWindow(current.startMs, current.count + 1)
+        }
+        requestWindows[clientIp] = window
+        return window.count <= maxRequestsPerMinute
+    }
+
+    private fun sendTooManyRequests(out: OutputStream) =
+        sendText(out, 429, "Too Many Requests", "Rate limit exceeded. Try again shortly.")
+
+    private data class RequestWindow(val startMs: Long, val count: Int)
+
+    companion object {
+        private const val DEFAULT_TOKEN_TTL_MS = 30L * 60L * 1000L
+        private const val DEFAULT_MAX_REQUESTS_PER_MINUTE = 60
+        private const val RATE_LIMIT_WINDOW_MS = 60_000L
     }
 }

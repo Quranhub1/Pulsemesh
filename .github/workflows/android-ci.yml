@@ -23,12 +23,23 @@ jobs:
           # provisioned by this action.
           packages: platform-tools
       - name: Install Android SDK
-        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "build-tools;34.0.0"
+          yes | sdkmanager --licenses
+      - name: Grant wrapper execute permission
+        run: chmod +x gradlew
       - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
       - name: Build and test
-        run: gradle :android-app:app:assembleDebug :shared-protocol:test :android-app:security-vault:testDebugUnitTest :android-app:media-transfer:testDebugUnitTest
+        run: |
+          ./gradlew \
+            :shared-protocol:test \
+            :android-app:security-vault:testDebugUnitTest \
+            :android-app:media-transfer:testDebugUnitTest \
+            :android-app:voice-engine:testDebugUnitTest \
+            :android-app:relay-cache:testDebugUnitTest \
+            :android-app:app:lintDebug \
+            :android-app:app:assembleDebug \
+            :android-app:app:assembleRelease
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:

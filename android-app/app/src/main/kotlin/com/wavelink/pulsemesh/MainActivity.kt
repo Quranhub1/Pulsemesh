@@ -18,6 +18,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
@@ -25,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -38,11 +40,25 @@ import com.wavelink.discovery.DiscoveredPeer
 import com.wavelink.media.LocalBrowserPortalServer
 import com.wavelink.media.SecureChunkedFileTransfer
 import com.wavelink.protocol.MeshProtocol
+import com.wavelink.protocol.RelayNode
+import com.wavelink.relay.AndroidKeystoreAtRestCodec
+import com.wavelink.relay.EncryptedRelayCacheStore
+import com.wavelink.relay.RelayCacheStore
 import com.wavelink.security.AndroidPeerIdentityStore
+import com.wavelink.security.AuthenticatedPeerHandshake
 import com.wavelink.security.TrustedPeerRegistry
 import com.wavelink.ui.MeshDashboardScreen
 import com.wavelink.ui.PeerUiItem
+import com.wavelink.voice.CallManager
+import com.wavelink.voice.CallState
+import com.wavelink.voice.IncomingCall
+import com.wavelink.voice.UdpVoiceCallHandle
+import com.wavelink.voice.UdpVoiceEngine
 import java.io.File
+import java.net.Inet4Address
+import java.net.NetworkInterface
+import java.security.KeyPair
+import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -64,14 +80,35 @@ class MainActivity : ComponentActivity() {
  private var secureReceiver: SecureChunkedFileTransfer? = null
  private var status by mutableStateOf("Ready to discover nearby devices")
  private var identityFingerprint by mutableStateOf("Generating device identity…")
+  private var identityKeyPair: KeyPair? = null
+  private var callManager: CallManager? = null
+  private var incomingCall: IncomingCall? = null
+  private var callStatus by mutableStateOf("Voice idle")
  private var scanner: BlePeerScanner? = null
  private var advertiser: BlePeerAdvertiser? = null
  private var discoveryRequested = false
  private var peerExpiryJob: Job? = null
  private val sharedDirectory by lazy { File(filesDir, "shared").apply { mkdirs() } }
- private val portal by lazy { LocalBrowserPortalServer(sharedDirectory) }
+ private val portal by lazy { LocalBrowserPortalServer(sharedDirectory, bindAddress = LocalNetworkIp.first()) }
  private var portalRunning by mutableStateOf(false)
  private var portalAddress by mutableStateOf("")
+ private val relayCacheDirectory by lazy { File(filesDir, "relay-cache").apply { mkdirs() } }
+ private val relayCacheStore by lazy { RelayCacheStore(relayCacheDirectory) }
+ private val relayCache by lazy {
+  EncryptedRelayCacheStore(relayCacheStore, AndroidKeystoreAtRestCodec())
+ }
+ private var relayNode: RelayNode? = null
+ private var relayRunning by mutableStateOf(false)
+ private var relayStatus by mutableStateOf("Relay node stopped")
+ private var relayCacheMb by mutableStateOf(0.0)
+ private var relaySizeJob: Job? = null
+ private var pendingVoiceAction: (() -> Unit)? = null
+
+ private val recordAudioPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+  val action = pendingVoiceAction
+  pendingVoiceAction = null
+  if (granted) action?.invoke() else status = "Microphone permission is required for voice calls"
+ }
 
  private val permissionRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
   if (grants.values.all { it }) startBleScan() else status = "Bluetooth permissions were not granted"
@@ -90,9 +127,16 @@ class MainActivity : ComponentActivity() {
    trustedPeers.clear()
    trustedPeers.addAll(registry.trustedFingerprints().map { it to (registry.trustedLabel(it) ?: it.take(12)) })
   }
-  runCatching { AndroidPeerIdentityStore().fingerprint() }
-   .onSuccess { identityFingerprint = it }
-   .onFailure { identityFingerprint = "Unavailable"; status = "Secure identity unavailable: " + (it.message ?: "Android Keystore error") }
+  runCatching { AndroidPeerIdentityStore().getOrCreate() }
+   .onSuccess { pair ->
+    identityKeyPair = pair
+    identityFingerprint = AuthenticatedPeerHandshake.fingerprint(pair.public)
+   }
+   .onFailure {
+    identityFingerprint = "Unavailable"
+    status = "Secure identity unavailable: " + (it.message ?: "Android Keystore error")
+   }
+  startCallManager()
   setContent {
    MaterialTheme {
     Surface(Modifier.fillMaxSize()) {
@@ -104,6 +148,16 @@ class MainActivity : ComponentActivity() {
       Button(onClick = { requestWifiDirectPermissions() }) { Text("Discover Wi-Fi Direct peers") }
       Text(wifiStatus, style = MaterialTheme.typography.bodySmall)
       if (wifiGroupOwnerAddress.isNotBlank()) Text("Wi-Fi Direct group owner: $wifiGroupOwnerAddress", style = MaterialTheme.typography.bodySmall)
+      Text(callStatus, style = MaterialTheme.typography.bodySmall)
+      Button(
+       onClick = { startVoiceCallToGroupOwner() },
+       enabled = !isWifiGroupOwner && wifiGroupOwnerAddress.isNotBlank() && trustedPeerFingerprint.isNotBlank()
+      ) { Text("Voice call group owner") }
+      incomingCall?.let { incoming ->
+       Text("Incoming call from ${incoming.senderIp}:${incoming.senderUdpPort}", style = MaterialTheme.typography.bodySmall)
+       Button(onClick = { acceptIncomingCall(incoming) }) { Text("Accept call") }
+       Button(onClick = { declineIncomingCall(incoming) }) { Text("Decline call") }
+      }
       wifiPeers.forEach { device ->
        Button(onClick = { wifiDirectController?.connect(device) }) {
         Text("Connect: " + (device.deviceName.ifBlank { device.deviceAddress }))
@@ -115,23 +169,43 @@ class MainActivity : ComponentActivity() {
        Text("Trust fingerprint (after out-of-band verification)")
       }
       trustedPeers.forEach { (fingerprint, label) ->
-       Button(onClick = { trustedPeerFingerprint = fingerprint }) {
-        Text((if (trustedPeerFingerprint == fingerprint) "Selected: " else "Use trusted: ") + label)
+       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = { trustedPeerFingerprint = fingerprint }) {
+         Text((if (trustedPeerFingerprint == fingerprint) "Selected: " else "Use trusted: ") + label)
+        }
+        TextButton(onClick = { forgetTrustedPeer(fingerprint) }) { Text("Forget") }
        }
       }
+      Button(onClick = { forgetSelectedPeer() }, enabled = trustedPeerFingerprint.isNotBlank()) {
+       Text("Forget selected peer")
+      }
       Button(onClick = { filePicker.launch(arrayOf("*/*")) }) { Text("Choose files to share") }
+      if (isWifiGroupOwner) {
+       Button(onClick = { startSecureReceive() }, enabled = secureReceiver == null) { Text("Start secure receiver") }
+       Button(onClick = { stopSecureReceive() }, enabled = secureReceiver != null) { Text("Stop secure receiver") }
+      } else {
+       Button(
+        onClick = { sendSharedFiles() },
+        enabled = wifiGroupOwnerAddress.isNotBlank() && trustedPeerFingerprint.isNotBlank()
+       ) { Text("Secure-send shared file") }
+      }
       Button(onClick = { togglePortal() }) {
        Text(if (portalRunning) "Stop browser portal" else "Start browser portal")
       }
       if (portalAddress.isNotBlank()) Text("Open on another device: $portalAddress", style = MaterialTheme.typography.bodySmall)
+      Button(onClick = { toggleRelayNode() }) {
+       Text(if (relayRunning) "Stop relay node" else "Start relay node")
+      }
+      Text(relayStatus, style = MaterialTheme.typography.bodySmall)
+      Text("Relay cache: " + "%.1f MB".format(Locale.ROOT, relayCacheMb), style = MaterialTheme.typography.bodySmall)
       MeshDashboardScreen(
        modifier = Modifier.weight(1f),
        peers = discovered.map { peer ->
         PeerUiItem(peer.deviceAddress, "Pulsemesh " + peer.peerShortId.toUInt().toString(16).takeLast(6), peer.peerShortId.toUInt().toString(16), peer.batteryPercent, peer.recommendedRole().name.lowercase().replace('_', ' '), peer.rssi)
        },
-       relayCacheMb = 0.0,
-       onStartCall = { status = "Voice calling requires an authenticated peer session; this is not connected yet." },
-       onSendMedia = { status = "Use the local browser portal to download shared files. Direct peer transfer is not wired into the app yet." }
+       relayCacheMb = relayCacheMb,
+       onStartCall = { startVoiceCallToGroupOwner() },
+       onSendMedia = { sendSharedFiles() }
       )
      }
     }
@@ -259,7 +333,47 @@ class MainActivity : ComponentActivity() {
   }
  }
 
- private fun refreshAdvertisement() {
+ private fun toggleRelayNode() {
+  if (relayRunning) {
+    runCatching { relayNode?.close() }
+    relayNode = null
+    relayRunning = false
+    relaySizeJob?.cancel()
+    relaySizeJob = null
+    relayCacheMb = 0.0
+    relayStatus = "Relay node stopped"
+    return
+  }
+  runCatching {
+    val bindAddress = LocalNetworkIp.first()
+    val node = RelayNode(
+      cache = relayCache,
+      peers = emptyList(),
+      bindPort = MeshProtocol.DEFAULT_RELAY_TCP_PORT,
+      bindAddress = bindAddress
+    )
+    node.start()
+    relayNode = node
+    relayRunning = true
+    relayStatus = if (bindAddress != null) {
+      "Relay node listening on $bindAddress:${MeshProtocol.DEFAULT_RELAY_TCP_PORT}"
+    } else {
+      "Relay node listening on all interfaces (no LAN IPv4 found)"
+    }
+    relaySizeJob = lifecycleScope.launch {
+      while (relayRunning) {
+        relayCacheMb = relayCacheStore.currentSizeBytes() / (1024.0 * 1024.0)
+        delay(1_000L)
+      }
+    }
+  }.onFailure {
+    relayNode = null
+    relayRunning = false
+    relayStatus = "Could not start relay node: ${it.message ?: it.javaClass.simpleName}"
+  }
+}
+
+private fun refreshAdvertisement() {
   val current = advertiser ?: return
   runCatching {
    current.stop()
@@ -410,7 +524,144 @@ class MainActivity : ComponentActivity() {
   return required.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
  }
 
- override fun onStop() {
+ private fun startCallManager() {
+  val identity = identityKeyPair ?: return
+  val manager = CallManager(
+    localShortId = localPeerShortId(),
+    signalPort = MeshProtocol.DEFAULT_CONTROL_TCP_PORT,
+    identityPrivateKey = identity.private,
+    identityPublicKey = identity.public,
+    trustedFingerprintForClient = { trustedPeerFingerprint.ifBlank { null } },
+    createVoiceCall = { host, shortId, session, udpPort, onError ->
+      val engine = UdpVoiceEngine(localPeerShortId())
+      try {
+        engine.startSecureCall(host, shortId, session, udpPort, onError = onError)
+        UdpVoiceCallHandle(engine)
+      } catch (error: Exception) {
+        onError(error)
+        null
+      }
+    },
+    onState = { state -> runOnUiThread { applyCallState(state) } },
+    onIncoming = { incoming -> runOnUiThread { incomingCall = incoming } },
+    onError = { error ->
+      runOnUiThread { status = "Call error: ${error.message ?: error.javaClass.simpleName}" }
+    }
+  )
+  callManager = manager
+  manager.start()
+}
+
+private fun applyCallState(state: CallState) {
+  when (state) {
+    CallState.Idle -> {
+      callStatus = "Voice idle"
+      incomingCall = null
+    }
+    is CallState.Ringing -> callStatus = "Calling ${state.peerHost}..."
+    is CallState.Connected -> {
+      callStatus = "In call with ${state.peerHost}"
+      incomingCall = null
+    }
+    is CallState.Ended -> {
+      callStatus = "Call ended: ${state.reason}"
+      incomingCall = null
+    }
+  }
+}
+
+private fun startVoiceCallToGroupOwner() {
+  if (!hasRecordAudio()) {
+    pendingVoiceAction = { startVoiceCallToGroupOwner() }
+    recordAudioPermission.launch(Manifest.permission.RECORD_AUDIO)
+    return
+  }
+  startVoiceCall()
+}
+
+private fun startVoiceCall() {
+  val manager = callManager ?: run {
+    status = "Voice manager unavailable"
+    return
+  }
+  val host = wifiGroupOwnerAddress
+  val fingerprint = trustedPeerFingerprint
+  val localIp = LocalNetworkIp.first()
+  if (host.isBlank() || isWifiGroupOwner || fingerprint.isBlank()) {
+    status = "Connect as a client and select a trusted peer first"
+    return
+  }
+  if (localIp == null) {
+    status = "No local LAN IPv4 address is available for voice"
+    return
+  }
+  val started = manager.callPeer(
+    peerHost = host,
+    peerShortId = host.hashCode(),
+    peerSignalPort = MeshProtocol.DEFAULT_CONTROL_TCP_PORT,
+    expectedFingerprint = fingerprint,
+    callerIp = localIp,
+    udpPort = MeshProtocol.DEFAULT_VOICE_UDP_PORT,
+    codecId = 1,
+    sampleRateHz = 16_000,
+    timeoutMs = 15_000L
+  )
+  if (!started) status = "Could not start call"
+}
+
+private fun acceptIncomingCall(incoming: IncomingCall) {
+  if (!hasRecordAudio()) {
+    declineIncomingCall(incoming, "microphone permission denied")
+    status = "Microphone permission is required to accept calls"
+    return
+  }
+  val manager = callManager ?: return
+  incomingCall = null
+  if (!manager.acceptIncoming(incoming, MeshProtocol.DEFAULT_VOICE_UDP_PORT)) {
+    status = "Could not accept call"
+  }
+}
+
+private fun hasRecordAudio(): Boolean =
+  checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+private fun declineIncomingCall(incoming: IncomingCall, reason: String = "declined") {
+  callManager?.declineIncoming(incoming, reason)
+  incomingCall = null
+}
+
+private fun forgetSelectedPeer() {
+  val fingerprint = trustedPeerFingerprint
+  if (fingerprint.isBlank()) return
+  forgetTrustedPeer(fingerprint)
+}
+
+private fun forgetTrustedPeer(fingerprint: String) {
+  runCatching { TrustedPeerRegistry(this).forgetPeer(fingerprint) }
+    .onSuccess {
+      if (trustedPeerFingerprint == fingerprint) trustedPeerFingerprint = ""
+      trustedPeers.removeAll { it.first == fingerprint }
+      status = "Trusted peer forgotten"
+    }
+    .onFailure { status = it.message ?: "Could not forget peer" }
+}
+
+private fun sendSharedFiles() {
+  val host = wifiGroupOwnerAddress
+  val fingerprint = trustedPeerFingerprint
+  if (host.isBlank() || isWifiGroupOwner || fingerprint.isBlank()) {
+    status = "Connect as a client and select a trusted peer first"
+    return
+  }
+  val file = sharedDirectory.listFiles()?.maxByOrNull { it.lastModified() }
+  if (file == null) {
+    status = "No shared files to send"
+    return
+  }
+  sendSharedFile(file)
+}
+
+override fun onStop() {
   wifiDirectController?.close()
   scanner?.stop()
   advertiser?.stop()
@@ -429,6 +680,12 @@ class MainActivity : ComponentActivity() {
   peerExpiryJob?.cancel()
   secureReceiver?.close()
   secureReceiver = null
+  callManager?.close()
+  callManager = null
+  relaySizeJob?.cancel()
+  relaySizeJob = null
+  runCatching { relayNode?.close() }
+  relayNode = null
   if (portalRunning) portal.close()
   super.onDestroy()
  }

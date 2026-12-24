@@ -32,6 +32,8 @@ class EphemeralSecureSession private constructor(
     private val datagramReceiveNoncePrefix: ByteArray,
     private val sessionId: ByteArray
 ) : Closeable {
+    /** A successfully authenticated datagram and its ordered transport sequence. */
+    data class DatagramPacket(val sequence: Long, val plaintext: ByteArray)
     class EphemeralKeyPair internal constructor(
         publicKeyEncoded: ByteArray,
         internal val keyPair: KeyPair
@@ -116,11 +118,12 @@ class EphemeralSecureSession private constructor(
     }
 
     /**
-     * Decrypts a datagram while allowing bounded reordering. The replay window is updated only
-     * after successful AEAD authentication, so forged packets cannot consume sequence numbers.
+     * Decrypts a datagram while allowing bounded reordering and returns the authenticated
+     * sequence alongside the plaintext. The replay window is updated only after successful
+     * AEAD authentication, so forged packets cannot consume sequence numbers.
      */
     @Synchronized
-    fun decryptDatagram(packet: ByteArray): ByteArray {
+    fun decryptDatagramWithSequence(packet: ByteArray): DatagramPacket {
         checkOpen()
         require(packet.size > SEQUENCE_BYTES + GCM_TAG_BYTES) { "Encrypted datagram is too short" }
         val sequence = ByteBuffer.wrap(packet, 0, SEQUENCE_BYTES).long
@@ -158,8 +161,13 @@ class EphemeralSecureSession private constructor(
             datagramReplayWindow = datagramReplayWindow or
                 (1L shl (datagramHighestReceiveSequence - sequence).toInt())
         }
-        return plaintext
+        return DatagramPacket(sequence, plaintext)
     }
+
+    /** Decrypts one independent datagram, discarding its sequence number. */
+    @Synchronized
+    fun decryptDatagram(packet: ByteArray): ByteArray =
+        decryptDatagramWithSequence(packet).plaintext
 
     @Synchronized
     override fun close() {

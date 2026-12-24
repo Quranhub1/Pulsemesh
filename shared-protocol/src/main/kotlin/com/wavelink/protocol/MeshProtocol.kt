@@ -13,6 +13,7 @@ object MeshProtocol {
     const val DEFAULT_CONTROL_TCP_PORT: Int = 48110
     const val DEFAULT_VOICE_UDP_PORT: Int = 48111
     const val DEFAULT_MEDIA_TCP_PORT: Int = 48112
+    const val DEFAULT_RELAY_TCP_PORT: Int = 48113
     const val DEFAULT_WEB_PORTAL_PORT: Int = 8080
 
     // Packet types

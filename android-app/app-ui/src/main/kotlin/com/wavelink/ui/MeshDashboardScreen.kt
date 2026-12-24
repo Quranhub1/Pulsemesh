@@ -48,8 +48,8 @@ fun MeshDashboardScreen(
                             Text("${peer.name} (#${peer.shortIdHex})", style = MaterialTheme.typography.titleMedium)
                             Text("Battery: ${peer.batteryPercent.coerceIn(0, 100)}% • Role: ${peer.roleLabel} • Signal: ${peer.rssi} dBm", style = MaterialTheme.typography.bodySmall)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = { onStartCall(peer) }, enabled = false) { Text("Voice unavailable") }
-                                Button(onClick = { onSendMedia(peer) }, enabled = false) { Text("Direct send unavailable") }
+                                Button(onClick = { onStartCall(peer) }) { Text("Voice call") }
+                                Button(onClick = { onSendMedia(peer) }) { Text("Send file") }
                             }
                         }
                     }

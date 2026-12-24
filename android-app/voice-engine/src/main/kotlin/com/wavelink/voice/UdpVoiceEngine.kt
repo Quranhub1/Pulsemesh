@@ -15,17 +15,22 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.SocketException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Full-duplex, single-peer UDP voice engine using 16-bit mono PCM frames.
+ * Full-duplex, single-peer UDP voice engine.
  *
- * This is a low-level transport/audio prototype, not a production VoIP codec. PCM is
- * uncompressed. When [secureSession] is supplied, the complete mesh header and PCM payload
- * are encrypted and authenticated with replay-window handling; otherwise packets are plaintext.
- * A codec, jitter buffer, congestion control, and authenticated call signaling are still needed.
+ * Audio is captured as 16-bit mono PCM, optionally encoded with [AudioCodec], encrypted as
+ * independent UDP datagrams (when a [EphemeralSecureSession] is supplied), and replayed through
+ * a [JitterBuffer] so network reordering/latency does not play directly out of the audio track.
  *
- * The caller must obtain RECORD_AUDIO permission at runtime before calling [startCall].
- * The caller must also ensure the selected UDP port is available for local binding.
+ * This is a low-level transport/audio prototype, not a production VoIP codec. PCM is available
+ * via [PcmCodec]; [LogarithmicCodec] is an interim 8-bit option. A production Opus integration,
+ * congestion control, and full call-signaling lifecycle are still needed (see the call signaling
+ * classes in this package for the signaling wire format).
+ *
+ * The caller must obtain RECORD_AUDIO permission at runtime before calling [startCall] or
+ * [startSecureCall], and must ensure the selected UDP port is available for local binding.
  */
 class UdpVoiceEngine(
     private val senderShortId: Int,
@@ -33,6 +38,7 @@ class UdpVoiceEngine(
 ) : AutoCloseable {
 
     private val running = AtomicBoolean(false)
+    private val plaintextReceiveSequence = AtomicLong(0L)
 
     @Volatile
     private var sendThread: Thread? = null
@@ -41,21 +47,11 @@ class UdpVoiceEngine(
     private var receiveThread: Thread? = null
 
     @Volatile
+    private var playerThread: Thread? = null
+
+    @Volatile
     private var receiveSocket: DatagramSocket? = null
 
-    private val channelConfigIn = AudioFormat.CHANNEL_IN_MONO
-    private val channelConfigOut = AudioFormat.CHANNEL_OUT_MONO
-    private val audioFormat = AudioFormat.ENCODING_PCM_16BIT
-
-    /**
-     * Starts a full-duplex call with one peer.
-     *
-     * The local UDP receiver binds to [udpPort]. The sender transmits to the peer's same
-     * port using a separate ephemeral local socket. This assumes the peer has also bound
-     * its receiver to that port and that the network permits peer-to-peer UDP traffic.
-     *
-     * [maxHops] is rejected if outside 1..MAX_LIVE_VOICE_HOPS; it is never silently clamped.
-     */
     @SuppressLint("MissingPermission")
     @Synchronized
     fun startCall(
@@ -64,9 +60,16 @@ class UdpVoiceEngine(
         udpPort: Int = MeshProtocol.DEFAULT_VOICE_UDP_PORT,
         maxHops: Int = MeshProtocol.MAX_LIVE_VOICE_HOPS,
         onLocalHopExceeded: () -> Unit = {},
-        onError: (Exception) -> Unit = {}
+        onError: (Exception) -> Unit = {},
+        codec: AudioCodec = PcmCodec(),
+        jitterPlayoutMs: Long = 60,
+        jitterCapacity: Int = 32
     ) {
-        startCallInternal(peerHost, peerShortId, udpPort, maxHops, onLocalHopExceeded, onError, null)
+        startCallInternal(
+            peerHost, peerShortId, udpPort, maxHops, onLocalHopExceeded, onError,
+            secureSession = null, codec = codec,
+            jitterPlayoutMs = jitterPlayoutMs, jitterCapacity = jitterCapacity
+        )
     }
 
     /** Starts a call using a session established by the fingerprint-pinned peer handshake. */
@@ -79,10 +82,15 @@ class UdpVoiceEngine(
         udpPort: Int = MeshProtocol.DEFAULT_VOICE_UDP_PORT,
         maxHops: Int = MeshProtocol.MAX_LIVE_VOICE_HOPS,
         onLocalHopExceeded: () -> Unit = {},
-        onError: (Exception) -> Unit = {}
+        onError: (Exception) -> Unit = {},
+        codec: AudioCodec = PcmCodec(),
+        jitterPlayoutMs: Long = 60,
+        jitterCapacity: Int = 32
     ) {
         startCallInternal(
-            peerHost, peerShortId, udpPort, maxHops, onLocalHopExceeded, onError, secureSession
+            peerHost, peerShortId, udpPort, maxHops, onLocalHopExceeded, onError,
+            secureSession = secureSession, codec = codec,
+            jitterPlayoutMs = jitterPlayoutMs, jitterCapacity = jitterCapacity
         )
     }
 
@@ -94,7 +102,10 @@ class UdpVoiceEngine(
         maxHops: Int,
         onLocalHopExceeded: () -> Unit,
         onError: (Exception) -> Unit,
-        secureSession: EphemeralSecureSession?
+        secureSession: EphemeralSecureSession?,
+        codec: AudioCodec,
+        jitterPlayoutMs: Long,
+        jitterCapacity: Int
     ) {
         if (maxHops !in 1..MeshProtocol.MAX_LIVE_VOICE_HOPS) {
             onLocalHopExceeded()
@@ -105,11 +116,17 @@ class UdpVoiceEngine(
         require(sampleRateHz in MIN_SAMPLE_RATE_HZ..MAX_SAMPLE_RATE_HZ) {
             "Unsupported sample rate: $sampleRateHz"
         }
+        require(codec.id == PcmCodec().id || codec.id == LogarithmicCodec().id) {
+            "Unsupported audio codec: ${codec.id}"
+        }
+        require(jitterPlayoutMs >= 0)
+        require(jitterCapacity > 0)
         if (!running.compareAndSet(false, true)) return
 
         var recorder: AudioRecord? = null
         var player: AudioTrack? = null
         var rxSocket: DatagramSocket? = null
+        var activeJitter: JitterBuffer? = null
 
         try {
             val minRecBuf = AudioRecord.getMinBufferSize(
@@ -126,7 +143,7 @@ class UdpVoiceEngine(
             )
             check(minPlayBuf > 0) { "AudioTrack rejected the requested audio format ($minPlayBuf)" }
 
-            // 20 ms of 16-bit mono PCM per frame.
+            // 20 ms of 16-bit mono PCM per frame. The encoded form may be smaller.
             val frameBytes = sampleRateHz / 50 * BYTES_PER_SAMPLE
             val recBufSize = maxOf(minRecBuf, frameBytes * AUDIO_BUFFER_MULTIPLIER)
             val playBufSize = maxOf(minPlayBuf, frameBytes * AUDIO_BUFFER_MULTIPLIER)
@@ -174,6 +191,12 @@ class UdpVoiceEngine(
             val activePlayer = player
             val activeReceiveSocket = rxSocket
             val hopLimit = maxHops
+            val jitter = JitterBuffer(
+                capacity = jitterCapacity,
+                initialPlayoutDelayMs = jitterPlayoutMs,
+                silenceFrameBytes = frameBytes
+            )
+            activeJitter = jitter
 
             sendThread = Thread({
                 try {
@@ -187,6 +210,9 @@ class UdpVoiceEngine(
                                 throw IllegalStateException("AudioRecord read failed: $read")
                             }
                             if (read == 0) continue
+                            val pcmLength = read - (read % BYTES_PER_SAMPLE)
+                            if (pcmLength == 0) continue
+                            val encoded = codec.encode(pcmBuffer.copyOf(pcmLength))
 
                             val header = MeshHeader(
                                 type = MeshProtocol.TYPE_VOICE_FRAME,
@@ -195,12 +221,12 @@ class UdpVoiceEngine(
                                 flags = 0,
                                 senderShortId = senderShortId,
                                 targetShortId = peerShortId,
-                                payloadLength = read
+                                payloadLength = encoded.size
                             ).toBytes()
 
-                            val packetData = ByteArray(header.size + read)
+                            val packetData = ByteArray(header.size + encoded.size)
                             System.arraycopy(header, 0, packetData, 0, header.size)
-                            System.arraycopy(pcmBuffer, 0, packetData, header.size, read)
+                            System.arraycopy(encoded, 0, packetData, header.size, encoded.size)
 
                             val wireData = secureSession?.encryptDatagram(packetData) ?: packetData
                             txSocket.send(
@@ -226,27 +252,29 @@ class UdpVoiceEngine(
             receiveThread = Thread({
                 try {
                     val rxBuffer = ByteArray(MeshHeader.HEADER_SIZE + frameBytes + SECURE_PACKET_OVERHEAD_BYTES)
-                    activePlayer.play()
-
                     while (running.get() && !Thread.currentThread().isInterrupted) {
                         val datagram = DatagramPacket(rxBuffer, rxBuffer.size)
                         activeReceiveSocket.receive(datagram)
 
-                        val packetBytes = if (secureSession != null) {
-                            try {
-                                secureSession.decryptDatagram(
+                        val sequence: Long
+                        val packetBytes: ByteArray
+                        if (secureSession != null) {
+                            val decrypted = try {
+                                secureSession.decryptDatagramWithSequence(
                                     datagram.data.copyOfRange(datagram.offset, datagram.offset + datagram.length)
                                 )
                             } catch (_: Exception) {
                                 continue
                             }
+                            sequence = decrypted.sequence
+                            packetBytes = decrypted.plaintext
                         } else {
-                            datagram.data.copyOfRange(datagram.offset, datagram.offset + datagram.length)
+                            sequence = plaintextReceiveSequence.incrementAndGet()
+                            packetBytes = datagram.data.copyOfRange(datagram.offset, datagram.offset + datagram.length)
                         }
                         if (packetBytes.size < MeshHeader.HEADER_SIZE) continue
 
-                        val headerBytes = packetBytes.copyOfRange(0, MeshHeader.HEADER_SIZE)
-                        val header = runCatching { MeshHeader.fromBytes(headerBytes) }
+                        val header = runCatching { MeshHeader.fromBytes(packetBytes) }
                             .getOrNull() ?: continue
 
                         val hopCount = header.hopCount.toInt() and 0xFF
@@ -261,29 +289,59 @@ class UdpVoiceEngine(
                         if (packetMaxHops !in 1..MeshProtocol.MAX_LIVE_VOICE_HOPS) continue
                         if (hopCount > packetMaxHops || hopCount > hopLimit) continue
 
-                        val pcmOffset = MeshHeader.HEADER_SIZE
+                        val pcm = try {
+                            codec.decode(packetBytes.copyOfRange(MeshHeader.HEADER_SIZE, packetBytes.size))
+                        } catch (_: Exception) {
+                            continue
+                        }
+                        if (pcm.isEmpty()) continue
+                        jitter.enqueue(
+                            AudioPacket(
+                                sequence = sequence,
+                                pcm = pcm,
+                                receivedAtMs = System.currentTimeMillis()
+                            )
+                        )
+                    }
+                } catch (error: SocketException) {
+                    if (running.get()) failCall(error, onError)
+                } catch (error: Exception) {
+                    if (running.get()) failCall(error, onError)
+                }
+            }, "pulsemesh-voice-rx").apply {
+                isDaemon = true
+            }
+
+            playerThread = Thread({
+                try {
+                    activePlayer.play()
+                    while (running.get() && !Thread.currentThread().isInterrupted) {
+                        val frame = jitter.poll(System.currentTimeMillis())
+                        if (frame == null) {
+                            Thread.sleep(5)
+                            continue
+                        }
                         val written = activePlayer.write(
-                            packetBytes,
-                            pcmOffset,
-                            header.payloadLength,
+                            frame.pcm,
+                            0,
+                            frame.pcm.size,
                             AudioTrack.WRITE_BLOCKING
                         )
                         if (written < 0) {
                             throw IllegalStateException("AudioTrack write failed: $written")
                         }
                     }
-                } catch (error: SocketException) {
-                    if (running.get()) failCall(error, onError)
                 } catch (error: Exception) {
                     if (running.get()) failCall(error, onError)
                 } finally {
                     runCatching { activePlayer.stop() }
                     activePlayer.release()
                 }
-            }, "pulsemesh-voice-rx").apply {
+            }, "pulsemesh-voice-player").apply {
                 isDaemon = true
             }
 
+            playerThread?.start()
             sendThread?.start()
             receiveThread?.start()
         } catch (error: Exception) {
@@ -292,8 +350,10 @@ class UdpVoiceEngine(
             receiveSocket = null
             runCatching { recorder?.release() }
             runCatching { player?.release() }
+            activeJitter?.clear()
             sendThread = null
             receiveThread = null
+            playerThread = null
             onError(error)
         }
     }
@@ -308,8 +368,10 @@ class UdpVoiceEngine(
 
         sendThread?.interrupt()
         receiveThread?.interrupt()
+        playerThread?.interrupt()
         sendThread = null
         receiveThread = null
+        playerThread = null
     }
 
     override fun close() = stopCall()
@@ -327,6 +389,9 @@ class UdpVoiceEngine(
         const val MAX_SAMPLE_RATE_HZ: Int = 48_000
         const val BYTES_PER_SAMPLE: Int = 2
         const val AUDIO_BUFFER_MULTIPLIER: Int = 4
+        private val channelConfigIn = AudioFormat.CHANNEL_IN_MONO
+        private val channelConfigOut = AudioFormat.CHANNEL_OUT_MONO
+        private val audioFormat = AudioFormat.ENCODING_PCM_16BIT
         private const val SECURE_PACKET_OVERHEAD_BYTES: Int = 24
     }
 }
