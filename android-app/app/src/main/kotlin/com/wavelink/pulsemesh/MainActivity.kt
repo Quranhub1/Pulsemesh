@@ -139,122 +139,155 @@ private var pendingNotificationAction: (() -> Unit)? = null
     status = "Secure identity unavailable: " + (it.message ?: "Android Keystore error")
    }
   if (CallSession.ensure(this) == null) status = "Voice manager unavailable: secure identity/keystore error"
+import androidx.compose.foundation.fillMaxSize
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
   setContent {
    val callUiState by CallSession.state.collectAsState()
    val transferUi by TransferSession.state.collectAsState()
    val receiverActive by TransferSession.receiverActive.collectAsState()
+   var selectedTab by androidx.compose.runtime.remember { mutableStateOf("Home") }
    MaterialTheme {
-    Surface(Modifier.fillMaxSize()) {
-     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      Text("PULSEMESH", style = MaterialTheme.typography.headlineMedium)
-      Text(status, style = MaterialTheme.typography.bodyMedium)
-      Text("Device identity fingerprint (verify with peers out of band): $identityFingerprint", style = MaterialTheme.typography.bodySmall)
-      Button(onClick = { requestScanPermissions() }) { Text("Discover nearby devices") }
-      Button(onClick = { requestWifiDirectPermissions() }) { Text("Discover Wi-Fi Direct peers") }
-      Text(wifiStatus, style = MaterialTheme.typography.bodySmall)
-      if (wifiGroupOwnerAddress.isNotBlank()) Text("Wi-Fi Direct group owner: $wifiGroupOwnerAddress", style = MaterialTheme.typography.bodySmall)
-      Text(callUiState.status, style = MaterialTheme.typography.bodySmall)
-      Text(transferUi.status + if (transferUi.received > 0) " • received ${transferUi.received}" else "", style = MaterialTheme.typography.bodySmall)
-      Button(
-       onClick = { startVoiceCallToGroupOwner() },
-       enabled = !isWifiGroupOwner && wifiGroupOwnerAddress.isNotBlank() && trustedPeerFingerprint.isNotBlank()
-      ) { Text("Voice call group owner") }
-      callUiState.incoming?.let { incoming ->
-       Text("Incoming call from ${incoming.senderIp}:${incoming.senderUdpPort}", style = MaterialTheme.typography.bodySmall)
-       Button(onClick = { acceptIncomingCall(incoming) }) { Text("Accept call") }
-       Button(onClick = { declineIncomingCall(incoming) }) { Text("Decline call") }
-      }
-      wifiPeers.forEach { device ->
-       Button(onClick = { wifiDirectController?.connect(device) }) {
-        Text("Connect: " + (device.deviceName.ifBlank { device.deviceAddress }))
-       }
-      }
-      OutlinedTextField(value = trustedPeerLabelInput, onValueChange = { trustedPeerLabelInput = it }, label = { Text("Trusted peer label") }, singleLine = true)
-      OutlinedTextField(value = trustedFingerprintInput, onValueChange = { trustedFingerprintInput = it.trim() }, label = { Text("Peer SHA-256 fingerprint") }, singleLine = true)
-      Button(onClick = { trustEnteredPeer() }, enabled = trustedFingerprintInput.matches(Regex("(?i)^[0-9a-f]{64}$")) && trustedPeerLabelInput.isNotBlank()) {
-       Text("Trust fingerprint (after out-of-band verification)")
-      }
-      trustedPeers.forEach { (fingerprint, label) ->
-       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = { trustedPeerFingerprint = fingerprint }) {
-         Text((if (trustedPeerFingerprint == fingerprint) "Selected: " else "Use trusted: ") + label)
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+     androidx.compose.material3.Scaffold(
+      containerColor = MaterialTheme.colorScheme.background,
+      bottomBar = {
+       androidx.compose.material3.NavigationBar {
+        listOf("Home", "Messages", "Calls", "Share", "Settings").forEach { tab ->
+         androidx.compose.material3.NavigationBarItem(
+          selected = selectedTab == tab,
+          onClick = { selectedTab = tab },
+          icon = { Text(when(tab) { "Home" -> "⌂"; "Messages" -> "✉"; "Calls" -> "☎"; "Share" -> "⇧"; else -> "⚙" }, style = MaterialTheme.typography.titleMedium) },
+          label = { Text(tab) }
+         )
         }
-        TextButton(onClick = { forgetTrustedPeer(fingerprint) }) { Text("Forget") }
        }
       }
-      Button(onClick = { forgetSelectedPeer() }, enabled = trustedPeerFingerprint.isNotBlank()) {
-       Text("Forget selected peer")
-      }
-      Button(onClick = { filePicker.launch(arrayOf("*/*")) }) { Text("Choose files to share") }
-      if (isWifiGroupOwner) {
-       Button(onClick = { startSecureReceive() }, enabled = !receiverActive) { Text("Start secure receiver") }
-       Button(onClick = { stopSecureReceive() }, enabled = receiverActive) { Text("Stop secure receiver") }
-      } else {
-       Button(
-        onClick = { sendSharedFiles() },
-        enabled = wifiGroupOwnerAddress.isNotBlank() && trustedPeerFingerprint.isNotBlank()
-       ) { Text("Secure-send shared file") }
-      }
-      Button(onClick = { togglePortal() }) {
-       Text(if (portalRunning) "Stop browser portal" else "Start browser portal")
-      }
-      if (portalAddress.isNotBlank()) Text("Open on another device: $portalAddress", style = MaterialTheme.typography.bodySmall)
-      if (portalRunning) Text("TLS uses a self-signed certificate; accept it on the client device before downloading.", style = MaterialTheme.typography.bodySmall)
-      Button(onClick = { toggleRelayNode() }) {
-       Text(if (RelayRuntime.running) "Stop relay node" else "Start relay node")
-      }
-      Text(RelayRuntime.status, style = MaterialTheme.typography.bodySmall)
-      Text("Relay cache: " + "%.1f MB".format(Locale.ROOT, RelayRuntime.cacheMb), style = MaterialTheme.typography.bodySmall)
-      val relayMetrics = RelayRuntime.metricsSnapshot
-      Text(
-       "Relay metrics: received ${relayMetrics?.received ?: 0}, stored ${relayMetrics?.stored ?: 0}, forwarded ${relayMetrics?.forwarded ?: 0}, duplicates ${relayMetrics?.duplicates ?: 0}, rejected ${relayMetrics?.rejected ?: 0}",
-       style = MaterialTheme.typography.bodySmall
-      )
-      Text("Relay peers (${relayPeers.size})", style = MaterialTheme.typography.bodySmall)
-      OutlinedTextField(
-       value = relayPeerInput,
-       onValueChange = { relayPeerInput = it },
-       label = { Text("Relay host:port") },
-       singleLine = true
-      )
-      Button(onClick = { addRelayPeer() }) { Text("Add relay peer") }
-      relayPeers.forEach { peer ->
+     ) { inset ->
+      Column(
+       Modifier.fillMaxSize().padding(inset).padding(horizontal = 20.dp, vertical = 12.dp)
+        .verticalScroll(rememberScrollState()),
+       verticalArrangement = Arrangement.spacedBy(14.dp)
+      ) {
        Row(horizontalArrangement = Arrangement.SpaceBetween) {
-        Text("${peer.host}:${peer.port}", style = MaterialTheme.typography.bodySmall)
-        TextButton(onClick = { removeRelayPeer(peer) }) { Text("Remove") }
+        Column(Modifier.weight(1f)) {
+         Text("PULSEMESH", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+         Text(selectedTab, style = MaterialTheme.typography.headlineMedium)
+        }
+        androidx.compose.material3.AssistChip(onClick = { selectedTab = "Settings" }, label = { Text(if (trustedPeerFingerprint.isNotBlank()) "Peer trusted" else "Not paired") })
        }
+       when (selectedTab) {
+        "Home" -> {
+         androidx.compose.material3.Card(colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+          Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+           Text(if (discovered.isNotEmpty()) "Mesh discovery active" else "Your local mesh")
+           Text(status, style = MaterialTheme.typography.bodyMedium)
+           Text("${discovered.size} nearby device(s) • ${if (wifiGroupOwnerAddress.isNotBlank()) "Wi-Fi Direct connected" else "Wi-Fi Direct not connected"}", style = MaterialTheme.typography.bodySmall)
+           Button(onClick = { requestScanPermissions() }) { Text(if (discoveryRequested) "Refresh discovery" else "Discover nearby devices") }
+          }
+         }
+         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+          androidx.compose.material3.Card(Modifier.weight(1f)) { Column(Modifier.padding(14.dp)) { Text("RELAY CACHE", style = MaterialTheme.typography.labelSmall); Text("%.1f MB".format(Locale.ROOT, RelayRuntime.cacheMb), style = MaterialTheme.typography.titleLarge) } }
+          androidx.compose.material3.Card(Modifier.weight(1f)) { Column(Modifier.padding(14.dp)) { Text("TRUSTED PEERS", style = MaterialTheme.typography.labelSmall); Text("${trustedPeers.size}", style = MaterialTheme.typography.titleLarge) } }
+         }
+         Text("Nearby devices", style = MaterialTheme.typography.titleLarge)
+         if (discovered.isEmpty()) Text("No Pulsemesh peers detected. Start discovery on both devices and keep Bluetooth enabled.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+         discovered.forEach { peer ->
+          androidx.compose.material3.Card(Modifier.fillMaxSize()) {
+           Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Pulsemesh ${peer.peerShortId.toUInt().toString(16).takeLast(6)}", style = MaterialTheme.typography.titleMedium)
+            Text("Battery ${peer.batteryPercent}% • ${peer.recommendedRole().name.lowercase().replace('_',' ')} • ${peer.rssi} dBm", style = MaterialTheme.typography.bodySmall)
+            Text("BLE address: ${peer.deviceAddress}", style = MaterialTheme.typography.bodySmall)
+           }
+          }
+         }
+         Button(onClick = { requestWifiDirectPermissions() }) { Text("Find Wi-Fi Direct devices") }
+         wifiPeers.forEach { device -> TextButton(onClick = { wifiDirectController?.connect(device) }) { Text("Connect to ${device.deviceName.ifBlank { device.deviceAddress }}") } }
+         Text(wifiStatus, style = MaterialTheme.typography.bodySmall)
+        }
+        "Messages" -> {
+         androidx.compose.material3.Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text("Offline relay", style = MaterialTheme.typography.titleLarge)
+          Text(RelayRuntime.status, style = MaterialTheme.typography.bodyMedium)
+          OutlinedTextField(value = messageKeyInput, onValueChange = { messageKeyInput = it }, label = { Text("Shared message key (Base64, 32 bytes)") }, singleLine = true)
+          Button(onClick = { toggleRelayNode() }, modifier = Modifier.fillMaxWidth()) { Text(if (RelayRuntime.running) "Stop relay node" else "Start relay node") }
+         } }
+         OutlinedTextField(value = messageInput, onValueChange = { messageInput = it }, label = { Text("Message to broadcast") }, modifier = Modifier.fillMaxSize())
+         Button(onClick = { sendBroadcastMessage() }, enabled = RelayRuntime.running && RelayRuntime.messenger != null && messageInput.isNotBlank(), modifier = Modifier.fillMaxSize()) { Text("Broadcast message") }
+         Text("Recent relay messages", style = MaterialTheme.typography.titleMedium)
+         if (RelayRuntime.receivedMessages.isEmpty()) Text("No messages received yet.")
+         RelayRuntime.receivedMessages.takeLast(30).reversed().forEach { msg ->
+          androidx.compose.material3.Card { Column(Modifier.padding(12.dp)) { Text(msg.senderShortId, style = MaterialTheme.typography.labelSmall); Text(msg.text) } }
+         }
+        }
+        "Calls" -> {
+         androidx.compose.material3.Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text("Voice calling", style = MaterialTheme.typography.titleLarge)
+          Text(callUiState.status)
+          Text(if (wifiGroupOwnerAddress.isBlank()) "Connect to a Wi-Fi Direct peer before calling." else "Connected peer: $wifiGroupOwnerAddress")
+          Button(onClick = { startVoiceCallToGroupOwner() }, enabled = !isWifiGroupOwner && wifiGroupOwnerAddress.isNotBlank() && trustedPeerFingerprint.isNotBlank(), modifier = Modifier.fillMaxSize()) { Text("Call connected peer") }
+          callUiState.incoming?.let { incoming ->
+           Text("Incoming call from ${incoming.senderIp}")
+           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { acceptIncomingCall(incoming) }) { Text("Accept") }
+            TextButton(onClick = { declineIncomingCall(incoming) }) { Text("Decline") }
+           }
+          }
+         } }
+         Text("Calls require a trusted peer identity and an active Wi-Fi Direct connection.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        "Share" -> {
+         androidx.compose.material3.Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text("Private file sharing", style = MaterialTheme.typography.titleLarge)
+          Text(transferUi.status)
+          if (transferUi.received > 0) Text("${transferUi.received} file(s) received")
+          Button(onClick = { filePicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxSize()) { Text("Choose files") }
+          if (isWifiGroupOwner) {
+           Button(onClick = { startSecureReceive() }, enabled = !receiverActive, modifier = Modifier.fillMaxSize()) { Text("Start secure receiver") }
+           TextButton(onClick = { stopSecureReceive() }, enabled = receiverActive) { Text("Stop receiver") }
+          } else {
+           Button(onClick = { sendSharedFiles() }, enabled = wifiGroupOwnerAddress.isNotBlank() && trustedPeerFingerprint.isNotBlank(), modifier = Modifier.fillMaxSize()) { Text("Send latest selected file") }
+          }
+         } }
+         androidx.compose.material3.Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text("Browser portal", style = MaterialTheme.typography.titleLarge)
+          Text(if (portalRunning) "Portal is running with TLS" else "Share files with devices on your local network")
+          Button(onClick = { togglePortal() }, modifier = Modifier.fillMaxSize()) { Text(if (portalRunning) "Stop browser portal" else "Start browser portal") }
+          if (portalAddress.isNotBlank()) Text(portalAddress, style = MaterialTheme.typography.bodySmall)
+         } }
+        }
+        else -> {
+         androidx.compose.material3.Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text("Device identity", style = MaterialTheme.typography.titleLarge)
+          Text("SHA-256 fingerprint", style = MaterialTheme.typography.labelSmall)
+          Text(identityFingerprint, style = MaterialTheme.typography.bodySmall)
+          OutlinedTextField(value = trustedPeerLabelInput, onValueChange = { trustedPeerLabelInput = it }, label = { Text("Trusted peer name") }, singleLine = true)
+          OutlinedTextField(value = trustedFingerprintInput, onValueChange = { trustedFingerprintInput = it.trim() }, label = { Text("Peer SHA-256 fingerprint") }, singleLine = true)
+          Button(onClick = { trustEnteredPeer() }, enabled = trustedFingerprintInput.matches(Regex("(?i)^[0-9a-f]{64}$")) && trustedPeerLabelInput.isNotBlank(), modifier = Modifier.fillMaxSize()) { Text("Save verified peer") }
+          trustedPeers.forEach { (fingerprint, label) ->
+           Row(horizontalArrangement = Arrangement.SpaceBetween) {
+            TextButton(onClick = { trustedPeerFingerprint = fingerprint }) { Text((if (trustedPeerFingerprint == fingerprint) "✓ " else "") + label) }
+            TextButton(onClick = { forgetTrustedPeer(fingerprint) }) { Text("Remove") }
+           }
+          }
+          TextButton(onClick = { forgetSelectedPeer() }, enabled = trustedPeerFingerprint.isNotBlank()) { Text("Forget selected peer") }
+         } }
+         androidx.compose.material3.Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text("Relay network", style = MaterialTheme.typography.titleLarge)
+          Text("Received ${RelayRuntime.metricsSnapshot?.received ?: 0} • Stored ${RelayRuntime.metricsSnapshot?.stored ?: 0} • Forwarded ${RelayRuntime.metricsSnapshot?.forwarded ?: 0}")
+          OutlinedTextField(value = relayPeerInput, onValueChange = { relayPeerInput = it }, label = { Text("Relay host:port") }, singleLine = true)
+          Button(onClick = { addRelayPeer() }) { Text("Add relay peer") }
+          relayPeers.forEach { peer -> Row(horizontalArrangement = Arrangement.SpaceBetween) { Text("${peer.host}:${peer.port}"); TextButton(onClick = { removeRelayPeer(peer) }) { Text("Remove") } } }
+         } }
+        }
+       }
+       Text("PULSEMESH • Private. Local. Resilient.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
       }
-      OutlinedTextField(
-       value = messageKeyInput,
-       onValueChange = { messageKeyInput = it },
-       label = { Text("Shared message key (base64, 32 bytes)") },
-       singleLine = true
-      )
-      OutlinedTextField(
-       value = messageInput,
-       onValueChange = { messageInput = it },
-       label = { Text("Message to broadcast") },
-       singleLine = true
-      )
-      Button(
-       onClick = { sendBroadcastMessage() },
-       enabled = RelayRuntime.running && RelayRuntime.messenger != null && messageInput.isNotBlank()
-      ) { Text("Broadcast message") }
-      if (RelayRuntime.receivedMessages.isEmpty()) Text("No relay messages yet", style = MaterialTheme.typography.bodySmall)
-      else Text(RelayRuntime.receivedMessages.takeLast(20).joinToString("\n") { "${it.senderShortId}: ${it.text}" }, style = MaterialTheme.typography.bodySmall, maxLines = 10)
-      MeshDashboardScreen(
-       modifier = Modifier.weight(1f),
-       peers = discovered.map { peer ->
-        PeerUiItem(peer.deviceAddress, "Pulsemesh " + peer.peerShortId.toUInt().toString(16).takeLast(6), peer.peerShortId.toUInt().toString(16), peer.batteryPercent, peer.recommendedRole().name.lowercase().replace('_', ' '), peer.rssi)
-       },
-       relayCacheMb = RelayRuntime.cacheMb,
-       onStartCall = { startVoiceCallToGroupOwner() },
-       onSendMedia = { sendSharedFiles() }
-      )
      }
     }
    }
   }
+
  }
 
  private fun requestWifiDirectPermissions() {
