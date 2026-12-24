@@ -246,7 +246,7 @@ private var pendingNotificationAction: (() -> Unit)? = null
          Text(wifiStatus, style = MaterialTheme.typography.bodySmall)
         }
         "Messages" -> {
-         androidx.compose.material3.Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+         androidx.compose.material3.Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFDDF6F2))) { Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
           Text("Offline relay", style = MaterialTheme.typography.titleLarge)
           Text(RelayRuntime.status, style = MaterialTheme.typography.bodyMedium)
           OutlinedTextField(value = messageKeyInput, onValueChange = { messageKeyInput = it }, label = { Text("Shared message key (Base64, 32 bytes)") }, singleLine = true)
@@ -261,7 +261,7 @@ private var pendingNotificationAction: (() -> Unit)? = null
          }
         }
         "Calls" -> {
-         androidx.compose.material3.Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+         androidx.compose.material3.Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFEDE4FF))) { Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
           Text("Voice calling", style = MaterialTheme.typography.titleLarge)
           Text(callUiState.status)
           Text(if (wifiGroupOwnerAddress.isBlank()) "Connect to a Wi-Fi Direct peer before calling." else "Connected peer: $wifiGroupOwnerAddress")
@@ -277,7 +277,7 @@ private var pendingNotificationAction: (() -> Unit)? = null
          Text("Calls require a trusted peer identity and an active Wi-Fi Direct connection.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         "Share" -> {
-         androidx.compose.material3.Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+         androidx.compose.material3.Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFE2E9FF))) { Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
           Text("Private file sharing", style = MaterialTheme.typography.titleLarge)
           Text(transferUi.status)
           if (transferUi.received > 0) Text("${transferUi.received} file(s) received")
@@ -289,7 +289,7 @@ private var pendingNotificationAction: (() -> Unit)? = null
            Button(onClick = { sendSharedFiles() }, enabled = wifiGroupOwnerAddress.isNotBlank() && trustedPeerFingerprint.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Send latest selected file") }
           }
          } }
-         androidx.compose.material3.Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+         androidx.compose.material3.Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFDDF6F2))) { Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text("Browser portal", style = MaterialTheme.typography.titleLarge)
           Text(if (portalRunning) "Portal is running with TLS" else "Share files with devices on your local network")
           Button(onClick = { togglePortal() }, modifier = Modifier.fillMaxWidth()) { Text(if (portalRunning) "Stop browser portal" else "Start browser portal") }
@@ -297,7 +297,7 @@ private var pendingNotificationAction: (() -> Unit)? = null
          } }
         }
         else -> {
-         androidx.compose.material3.Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+         androidx.compose.material3.Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFEDE4FF))) { Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
           Text("Device identity", style = MaterialTheme.typography.titleLarge)
           Text("SHA-256 fingerprint", style = MaterialTheme.typography.labelSmall)
           Text(identityFingerprint, style = MaterialTheme.typography.bodySmall)
@@ -312,7 +312,7 @@ private var pendingNotificationAction: (() -> Unit)? = null
           }
           TextButton(onClick = { forgetSelectedPeer() }, enabled = trustedPeerFingerprint.isNotBlank()) { Text("Forget selected peer") }
          } }
-         androidx.compose.material3.Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+         androidx.compose.material3.Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFEEDB))) { Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text("Relay network", style = MaterialTheme.typography.titleLarge)
           Text("Received ${RelayRuntime.metricsSnapshot?.received ?: 0} • Stored ${RelayRuntime.metricsSnapshot?.stored ?: 0} • Forwarded ${RelayRuntime.metricsSnapshot?.forwarded ?: 0}")
           OutlinedTextField(value = relayPeerInput, onValueChange = { relayPeerInput = it }, label = { Text("Relay host:port") }, singleLine = true)
