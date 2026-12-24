@@ -1,6 +1,6 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose") }
 
-val releaseStoreFile = providers.environmentVariable("PULSEMESH_RELEASE_STORE_FILE").orNull?.let { rootProject.file(it) }
+val releaseStoreFile = providers.environmentVariable("PULSEMESH_RELEASE_STORE_FILE").orNull?.takeIf { it.isNotBlank() }?.let { rootProject.file(it) }
 val releaseStorePassword = providers.environmentVariable("PULSEMESH_RELEASE_STORE_PASSWORD").orNull
 val releaseKeyAlias = providers.environmentVariable("PULSEMESH_RELEASE_KEY_ALIAS").orNull
 val releaseKeyPassword = providers.environmentVariable("PULSEMESH_RELEASE_KEY_PASSWORD").orNull
