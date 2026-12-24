@@ -23,15 +23,53 @@ jobs:
           # provisioned by this action.
           packages: platform-tools
       - name: Install Android SDK
-        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "build-tools;34.0.0"
+          yes | sdkmanager --licenses
+      - name: Grant wrapper execute permission
+        run: chmod +x gradlew
       - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
+      - name: Prepare release keystore
+        id: keystore
+        if: ${{ secrets.PULSEMESH_RELEASE_KEYSTORE_BASE64 != '' }}
+        run: |
+          printf '%s' "$PULSEMESH_RELEASE_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+        env:
+          PULSEMESH_RELEASE_KEYSTORE_BASE64: ${{ secrets.PULSEMESH_RELEASE_KEYSTORE_BASE64 }}
       - name: Build and test
-        run: gradle :android-app:app:assembleDebug :shared-protocol:test :android-app:security-vault:testDebugUnitTest :android-app:media-transfer:testDebugUnitTest
+        env:
+          PULSEMESH_RELEASE_STORE_FILE: ${{ steps.keystore.outputs.ready == 'true' && format('{0}/release.jks', runner.temp) || '' }}
+          PULSEMESH_RELEASE_STORE_PASSWORD: ${{ secrets.PULSEMESH_RELEASE_STORE_PASSWORD }}
+          PULSEMESH_RELEASE_KEY_ALIAS: ${{ secrets.PULSEMESH_RELEASE_KEY_ALIAS }}
+          PULSEMESH_RELEASE_KEY_PASSWORD: ${{ secrets.PULSEMESH_RELEASE_KEY_PASSWORD }}
+        run: |
+          ./gradlew \
+            :shared-protocol:test \
+            :android-app:security-vault:testDebugUnitTest \
+            :android-app:media-transfer:testDebugUnitTest \
+            :android-app:voice-engine:testDebugUnitTest \
+            :android-app:relay-cache:testDebugUnitTest \
+            :android-app:app:testDebugUnitTest \
+            :android-app:app:lintDebug \
+            :android-app:app:assembleDebug \
+            :android-app:app:assembleRelease
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: pulsemesh-debug-apk
           path: android-app/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - name: Upload unsigned release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: pulsemesh-release-unsigned-apk
+          path: android-app/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: ignore
+      - name: Upload signed release APK
+        if: ${{ steps.keystore.outputs.ready == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: pulsemesh-release-signed-apk
+          path: android-app/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error

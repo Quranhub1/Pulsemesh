@@ -1,0 +1,145 @@
+package com.wavelink.voice
+
+import com.wavelink.security.AuthenticatedPeerHandshake
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.net.ServerSocket
+import java.security.KeyPair
+import java.security.KeyPairGenerator
+import java.security.spec.ECGenParameterSpec
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+
+class CallManagerTest {
+    private fun keys(): Pair<KeyPair, KeyPair> {
+        val generator = KeyPairGenerator.getInstance("EC")
+        generator.initialize(ECGenParameterSpec("secp256r1"))
+        val first = generator.generateKeyPair()
+        generator.initialize(ECGenParameterSpec("secp256r1"))
+        return first to generator.generateKeyPair()
+    }
+
+    private fun freePort(): Int = ServerSocket(0).use { it.localPort }
+
+    @Test
+    fun outgoingAndIncomingCallsConnectAndHangUp() {
+        val (callerIdentity, calleeIdentity) = keys()
+        val callerFingerprint = AuthenticatedPeerHandshake.fingerprint(callerIdentity.public)
+        val calleeFingerprint = AuthenticatedPeerHandshake.fingerprint(calleeIdentity.public)
+        val calleeSignalPort = freePort()
+        val callerSignalPort = freePort()
+
+        val callerConnected = CountDownLatch(1)
+        val calleeConnected = CountDownLatch(1)
+        val callerStarted = CountDownLatch(1)
+        val calleeStarted = CountDownLatch(1)
+        val callerEnded = CountDownLatch(1)
+        val calleeEnded = CountDownLatch(1)
+        val callerStopped = CountDownLatch(1)
+        val calleeStopped = CountDownLatch(1)
+        val callerError = AtomicReference<Exception?>()
+        val calleeError = AtomicReference<Exception?>()
+        val callerEndedReason = AtomicReference<String?>()
+        val calleeEndedReason = AtomicReference<String?>()
+
+        lateinit var calleeManager: CallManager
+        calleeManager = CallManager(
+            localShortId = 200,
+            signalPort = calleeSignalPort,
+            identityPrivateKey = calleeIdentity.private,
+            identityPublicKey = calleeIdentity.public,
+            trustedFingerprintForClient = { callerFingerprint },
+            createVoiceCall = { _, _, _, _, _ ->
+                FakeVoiceHandle(calleeStarted, calleeStopped)
+            },
+            onState = { state ->
+                when (state) {
+                    is CallState.Connected -> calleeConnected.countDown()
+                    is CallState.Ended -> {
+                        calleeEndedReason.set(state.reason)
+                        calleeEnded.countDown()
+                    }
+                    else -> Unit
+                }
+            },
+            onIncoming = { incoming -> calleeManager.acceptIncoming(incoming, 48111) },
+            onError = { calleeError.set(it) }
+        )
+
+        val callerManager = CallManager(
+            localShortId = 100,
+            signalPort = callerSignalPort,
+            identityPrivateKey = callerIdentity.private,
+            identityPublicKey = callerIdentity.public,
+            trustedFingerprintForClient = { calleeFingerprint },
+            createVoiceCall = { _, _, _, _, _ ->
+                FakeVoiceHandle(callerStarted, callerStopped)
+            },
+            onState = { state ->
+                when (state) {
+                    is CallState.Connected -> callerConnected.countDown()
+                    is CallState.Ended -> {
+                        callerEndedReason.set(state.reason)
+                        callerEnded.countDown()
+                    }
+                    else -> Unit
+                }
+            },
+            onIncoming = {},
+            onError = { callerError.set(it) }
+        )
+
+        try {
+            calleeManager.start()
+            callerManager.start()
+            assertTrue(
+                "Could not start outgoing call",
+                callerManager.callPeer(
+                    peerHost = "127.0.0.1",
+                    peerShortId = 200,
+                    peerSignalPort = calleeSignalPort,
+                    expectedFingerprint = calleeFingerprint,
+                    callerIp = "127.0.0.1",
+                    udpPort = 48111,
+                    codecId = 1,
+                    sampleRateHz = 16_000,
+                    timeoutMs = 10_000L
+                )
+            )
+
+            assertTrue("Caller did not connect", callerConnected.await(10, TimeUnit.SECONDS))
+            assertTrue("Callee did not connect", calleeConnected.await(10, TimeUnit.SECONDS))
+            assertTrue("Caller voice did not start", callerStarted.await(10, TimeUnit.SECONDS))
+            assertTrue("Callee voice did not start", calleeStarted.await(10, TimeUnit.SECONDS))
+
+            callerManager.hangup()
+
+            assertTrue("Caller call did not end", callerEnded.await(10, TimeUnit.SECONDS))
+            assertTrue("Callee call did not end", calleeEnded.await(10, TimeUnit.SECONDS))
+            assertTrue("Caller voice did not stop", callerStopped.await(10, TimeUnit.SECONDS))
+            assertTrue("Callee voice did not stop", calleeStopped.await(10, TimeUnit.SECONDS))
+            assertNull("Caller unexpected error", callerError.get())
+            assertNull("Callee unexpected error", calleeError.get())
+        } finally {
+            callerManager.close()
+            calleeManager.close()
+        }
+    }
+
+    private class FakeVoiceHandle(
+        private val started: CountDownLatch,
+        private val stopped: CountDownLatch
+    ) : VoiceCallHandle {
+        init {
+            started.countDown()
+        }
+
+        override fun stop() {
+            stopped.countDown()
+        }
+    }
+}

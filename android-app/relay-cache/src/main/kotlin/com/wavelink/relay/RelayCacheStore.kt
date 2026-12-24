@@ -1,6 +1,7 @@
 package com.wavelink.relay
 
 import com.wavelink.protocol.MeshProtocol
+import com.wavelink.protocol.RelayCache
 import java.io.File
 import java.io.IOException
 import java.util.LinkedHashMap
@@ -28,7 +29,7 @@ class RelayCacheStore(
     private val cacheDir: File,
     private val maxBytes: Long = MeshProtocol.DEFAULT_RELAY_CACHE_BYTES,
     private val ttlMillis: Long = MeshProtocol.RELAY_TTL_MILLIS
-) {
+) : RelayCache {
     private val entries = LinkedHashMap<String, RelayEntry>()
 
     init {
@@ -45,12 +46,38 @@ class RelayCacheStore(
         evictExpiredAndOverQuota(System.currentTimeMillis())
     }
 
-    @Synchronized
-    fun put(
+    override fun put(
         id: String,
         targetShortId: Int,
         payload: ByteArray,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long
+    ): Boolean = putInternal(id, targetShortId, payload, nowMs)
+
+    /** Convenience overload using the current time. */
+    fun put(id: String, targetShortId: Int, payload: ByteArray): Boolean =
+        put(id, targetShortId, payload, System.currentTimeMillis())
+
+    /** Returns a cached payload by ID, or null when absent/expired/unreadable. */
+    @Synchronized
+    override fun get(id: String): ByteArray? {
+        val entry = entries[id] ?: return null
+        if (System.currentTimeMillis() >= entry.createdAtMs + ttlMillis || !entry.file.isFile) {
+            removeEntry(id)
+            return null
+        }
+        return runCatching { entry.file.readBytes() }.getOrNull()?.also {
+            // Refresh LRU access time for a get-by-id hit.
+            val updated = entry.copy(lastAccessedMs = System.currentTimeMillis())
+            entries[id] = updated
+            persistMetadata(updated)
+        }
+    }
+
+    private fun putInternal(
+        id: String,
+        targetShortId: Int,
+        payload: ByteArray,
+        nowMs: Long
     ): Boolean {
         if (!isValidId(id) || payload.size.toLong() > maxBytes) return false
 
@@ -94,9 +121,9 @@ class RelayCacheStore(
      * entry. Access time is updated for LRU eviction and persisted to the sidecar.
      */
     @Synchronized
-    fun getForTarget(
+    override fun getForTarget(
         targetShortId: Int,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long
     ): List<ByteArray> {
         evictExpiredAndOverQuota(nowMs)
 
@@ -124,6 +151,10 @@ class RelayCacheStore(
         }
         return result
     }
+
+    /** Convenience overload using the current time. */
+    fun getForTarget(targetShortId: Int): List<ByteArray> =
+        getForTarget(targetShortId, System.currentTimeMillis())
 
     @Synchronized
     fun evictExpiredAndOverQuota(nowMs: Long = System.currentTimeMillis()) {
