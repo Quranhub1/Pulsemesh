@@ -1,9 +1,18 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose") }
 
-val releaseStoreFile = providers.environmentVariable("PULSEMESH_RELEASE_STORE_FILE").orNull?.let { rootProject.file(it) }
-val releaseStorePassword = providers.environmentVariable("PULSEMESH_RELEASE_STORE_PASSWORD").orNull
-val releaseKeyAlias = providers.environmentVariable("PULSEMESH_RELEASE_KEY_ALIAS").orNull
-val releaseKeyPassword = providers.environmentVariable("PULSEMESH_RELEASE_KEY_PASSWORD").orNull
+fun releaseEnvironment(name: String): String? =
+    providers.environmentVariable(name).orNull?.takeIf { it.isNotBlank() }
+
+val releaseStoreFile = releaseEnvironment("PULSEMESH_RELEASE_STORE_FILE")?.let { rootProject.file(it) }
+val releaseStorePassword = releaseEnvironment("PULSEMESH_RELEASE_STORE_PASSWORD")
+val releaseKeyAlias = releaseEnvironment("PULSEMESH_RELEASE_KEY_ALIAS")
+val releaseKeyPassword = releaseEnvironment("PULSEMESH_RELEASE_KEY_PASSWORD")
+
+if (releaseStoreFile != null &&
+    (releaseStorePassword == null || releaseKeyAlias == null || releaseKeyPassword == null)
+) {
+    error("PULSEMESH_RELEASE_STORE_FILE requires PULSEMESH_RELEASE_STORE_PASSWORD, PULSEMESH_RELEASE_KEY_ALIAS, and PULSEMESH_RELEASE_KEY_PASSWORD to be non-blank")
+}
 
 android {
  namespace = "com.wavelink.pulsemesh"; compileSdk = 35
