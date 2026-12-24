@@ -100,6 +100,29 @@ class EncryptedRelayCacheStoreTest {
     }
 
     @Test
+    fun getForTargetDecryptsOfflineEnvelopesFromEncryptedCache() {
+        val directory = temporaryFolder.newFolder("cache-target")
+        val key = AesGcmAtRestCodec.randomKey()
+        val cache = EncryptedRelayCacheStore(
+            RelayCacheStore(directory),
+            AesGcmAtRestCodec(key)
+        )
+        val addressed = "for-peer-42".toByteArray()
+        val broadcast = "broadcast".toByteArray()
+        val otherPeer = "for-peer-99".toByteArray()
+
+        assertTrue(cache.put("message-42", 42, addressed, System.currentTimeMillis()))
+        assertTrue(cache.put("message-all", 0, broadcast, System.currentTimeMillis()))
+        assertTrue(cache.put("message-99", 99, otherPeer, System.currentTimeMillis()))
+
+        val delivered = cache.getForTarget(42)
+        assertEquals(2, delivered.size)
+        assertTrue(delivered.any { it.contentEquals(addressed) })
+        assertTrue(delivered.any { it.contentEquals(broadcast) })
+        assertFalse(delivered.any { it.contentEquals(otherPeer) })
+    }
+
+    @Test
     fun entriesSurviveCacheReopen() {
         val directory = temporaryFolder.newFolder("cache")
         val key = AesGcmAtRestCodec.randomKey()
