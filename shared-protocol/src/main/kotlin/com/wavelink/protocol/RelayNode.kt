@@ -26,10 +26,15 @@ class RelayNode(
 
     init {
         transport.setEnvelopeHandler { envelope, source ->
-            envelopeListeners.forEach { listener ->
-                runCatching { listener(envelope, source) }
+            // Validate and persist before notifying application listeners. Besides preventing
+            // unverified frames from reaching consumers, this guarantees that a delivered
+            // message is already available in the relay cache.
+            val receipt = forwarder.receive(envelope, source)
+            if (receipt == RelayReceipt.StoredAndForwarded) {
+                envelopeListeners.forEach { listener ->
+                    runCatching { listener(envelope, source) }
+                }
             }
-            forwarder.receive(envelope, source)
         }
     }
 
