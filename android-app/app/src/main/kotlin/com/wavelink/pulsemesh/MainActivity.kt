@@ -139,9 +139,9 @@ private var pendingNotificationAction: (() -> Unit)? = null
     status = "Secure identity unavailable: " + (it.message ?: "Android Keystore error")
    }
   if (CallSession.ensure(this) == null) status = "Voice manager unavailable: secure identity/keystore error"
-import androidx.compose.foundation.fillMaxSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.fillMaxWidth
   setContent {
    val callUiState by CallSession.state.collectAsState()
    val transferUi by TransferSession.state.collectAsState()
@@ -193,7 +193,7 @@ import androidx.compose.foundation.rememberScrollState
          Text("Nearby devices", style = MaterialTheme.typography.titleLarge)
          if (discovered.isEmpty()) Text("No Pulsemesh peers detected. Start discovery on both devices and keep Bluetooth enabled.", color = MaterialTheme.colorScheme.onSurfaceVariant)
          discovered.forEach { peer ->
-          androidx.compose.material3.Card(Modifier.fillMaxSize()) {
+          androidx.compose.material3.Card(Modifier.fillMaxWidth()) {
            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Pulsemesh ${peer.peerShortId.toUInt().toString(16).takeLast(6)}", style = MaterialTheme.typography.titleMedium)
             Text("Battery ${peer.batteryPercent}% • ${peer.recommendedRole().name.lowercase().replace('_',' ')} • ${peer.rssi} dBm", style = MaterialTheme.typography.bodySmall)
@@ -212,8 +212,8 @@ import androidx.compose.foundation.rememberScrollState
           OutlinedTextField(value = messageKeyInput, onValueChange = { messageKeyInput = it }, label = { Text("Shared message key (Base64, 32 bytes)") }, singleLine = true)
           Button(onClick = { toggleRelayNode() }, modifier = Modifier.fillMaxWidth()) { Text(if (RelayRuntime.running) "Stop relay node" else "Start relay node") }
          } }
-         OutlinedTextField(value = messageInput, onValueChange = { messageInput = it }, label = { Text("Message to broadcast") }, modifier = Modifier.fillMaxSize())
-         Button(onClick = { sendBroadcastMessage() }, enabled = RelayRuntime.running && RelayRuntime.messenger != null && messageInput.isNotBlank(), modifier = Modifier.fillMaxSize()) { Text("Broadcast message") }
+         OutlinedTextField(value = messageInput, onValueChange = { messageInput = it }, label = { Text("Message to broadcast") }, modifier = Modifier.fillMaxWidth())
+         Button(onClick = { sendBroadcastMessage() }, enabled = RelayRuntime.running && RelayRuntime.messenger != null && messageInput.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Broadcast message") }
          Text("Recent relay messages", style = MaterialTheme.typography.titleMedium)
          if (RelayRuntime.receivedMessages.isEmpty()) Text("No messages received yet.")
          RelayRuntime.receivedMessages.takeLast(30).reversed().forEach { msg ->
