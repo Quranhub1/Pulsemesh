@@ -13,6 +13,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalContext
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.wavelink.ui.PeerUiItem
@@ -52,6 +55,7 @@ fun PulsemeshNavigation(
     onAcceptCall: (com.wavelink.voice.IncomingCall) -> Unit,
     onDeclineCall: (com.wavelink.voice.IncomingCall) -> Unit
 ) {
+    val context = LocalContext.current
     var page by rememberSaveable { mutableStateOf("welcome") }
     BackHandler(enabled = page != "welcome") { page = if (page == "home") "welcome" else "home" }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -67,7 +71,7 @@ fun PulsemeshNavigation(
                 Text("Connect. Share. Stay in sync.", color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.align(Alignment.CenterHorizontally))
                 Spacer(Modifier.height(18.dp))
-                Card(Modifier.fillMaxWidth().clickable { page = "home" },
+                Card(Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = Color(0xFF102A43))) {
                     Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("Developed by", color = MaterialTheme.colorScheme.onSurfaceVariant)
