@@ -18,6 +18,14 @@ import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -146,7 +154,34 @@ private var pendingNotificationAction: (() -> Unit)? = null
    MaterialTheme {
     Surface(Modifier.fillMaxSize()) {
      Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      Text("PULSEMESH", style = MaterialTheme.typography.headlineMedium)
+      Card(
+       modifier = Modifier.fillMaxWidth(),
+       colors = CardDefaults.cardColors(containerColor = Color(0xFF101D3A))
+      ) {
+       Row(
+        modifier = Modifier.fillMaxWidth().padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+       ) {
+        Image(
+         painter = painterResource(id = R.drawable.pulsemesh_logo),
+         contentDescription = "Pulsemesh brand logo",
+         modifier = Modifier.size(88.dp)
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+         Text("PULSEMESH", style = MaterialTheme.typography.headlineMedium, color = Color.White)
+         Text("Connect. Share. Stay in sync.", style = MaterialTheme.typography.bodyMedium, color = Color(0xFFB8C8F5))
+         Text(
+          "Developed by Joes Technologies Uganda ↗",
+          style = MaterialTheme.typography.labelLarge,
+          color = Color(0xFF65E7D2),
+          modifier = Modifier.clickable {
+           startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://joestechnologies.linkpc.net/")))
+          }
+         )
+        }
+       }
+      }
       Text(status, style = MaterialTheme.typography.bodyMedium)
       Text("Device identity fingerprint (verify with peers out of band): $identityFingerprint", style = MaterialTheme.typography.bodySmall)
       Button(onClick = { requestScanPermissions() }) { Text("Discover nearby devices") }
