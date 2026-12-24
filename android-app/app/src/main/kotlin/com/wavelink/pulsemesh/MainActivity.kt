@@ -57,7 +57,6 @@ import com.wavelink.security.AndroidPeerIdentityStore
 import com.wavelink.security.AuthenticatedPeerHandshake
 import com.wavelink.security.TrustedPeerRegistry
 import com.wavelink.voice.IncomingCall
-import com.wavelink.ui.PeerUiItem
 import java.io.File
 import java.net.Inet4Address
 import java.net.NetworkInterface
@@ -179,7 +178,7 @@ class MainActivity : ComponentActivity() {
           receiverActive = receiverActive,
           wifiPeers = wifiPeers.toList(),
           discoveredPeers = discovered.map { peer ->
-            PeerUiItem(
+            PulsemeshPeerUiItem(
               peer.deviceAddress,
               "Pulsemesh " + peer.peerShortId.toUInt().toString(16).takeLast(6),
               peer.peerShortId.toUInt().toString(16),
