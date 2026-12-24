@@ -99,12 +99,14 @@ class MainActivity : ComponentActivity() {
   private var peerExpiryJob: Job? = null
   private val sharedDirectory by lazy { File(filesDir, "shared").apply { mkdirs() } }
   private val sharedFileCipher by lazy { AndroidKeystoreSharedFileCipher() }
+  // Bind to all interfaces: the first IPv4 address can change when Wi-Fi/Wi-Fi Direct
+  // comes up after this Activity is created. The portal is local-network-only and bearer-token
+  // protected; plain HTTP avoids mobile browsers rejecting an untrusted self-signed certificate.
   private val portal by lazy {
     LocalBrowserPortalServer(
       sharedDirectory,
-      bindAddress = LocalNetworkIp.first(),
       fileCipher = sharedFileCipher,
-      useTls = true
+      useTls = false
     )
   }
   private var portalRunning by mutableStateOf(false)
@@ -1102,11 +1104,11 @@ class MainActivity : ComponentActivity() {
       portal.start()
       val addresses = portal.getLocalIpv4Addresses()
       portalAddress = addresses.joinToString("  •  ") {
-        "https://$it:${portal.actualPort}/?token=${portal.accessToken}"
+        "http://$it:${portal.actualPort}/?token=${portal.accessToken}"
       }.ifBlank { "Portal running; no LAN IPv4 address found" }
       portalRunning = true
       refreshAdvertisement()
-      status = "Portal active with TLS. Only share this address with trusted devices on your local network."
+      status = "Portal active on local network. The read-only link contains an access token; share it only with trusted devices on the same Wi-Fi network."
     }.onFailure {
       status = it.message ?: "Could not start the local browser portal"
       portalRunning = false
