@@ -18,8 +18,17 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.wavelink.ui.PeerUiItem
 import java.util.Locale
+
+/** Compact peer model used by the discovery destination. */
+data class PulsemeshPeerUiItem(
+    val deviceAddress: String,
+    val name: String,
+    val shortIdHex: String,
+    val batteryPercent: Int,
+    val roleLabel: String,
+    val rssi: Int
+)
 
 /** Top-level welcome flow and independent destinations for each Pulsemesh feature. */
 private enum class PulsemeshPage(val title: String, val subtitle: String, val symbol: String) {
@@ -38,7 +47,7 @@ fun PulsemeshNavigation(
     status: String, identityFingerprint: String, wifiStatus: String, wifiGroupOwnerAddress: String,
     isWifiGroupOwner: Boolean, callStatus: String, incomingCall: com.wavelink.voice.IncomingCall?,
     transferStatus: String, receivedCount: Int, receiverActive: Boolean,
-    wifiPeers: List<android.net.wifi.p2p.WifiP2pDevice>, discoveredPeers: List<PeerUiItem>,
+    wifiPeers: List<android.net.wifi.p2p.WifiP2pDevice>, discoveredPeers: List<PulsemeshPeerUiItem>,
     trustedPeers: List<Pair<String, String>>, selectedFingerprint: String,
     trustedLabelInput: String, trustedFingerprintInput: String, relayRunning: Boolean,
     relayStatus: String, relayCacheMb: Double, relayMetrics: String, relayPeers: List<RelayPeer>,
