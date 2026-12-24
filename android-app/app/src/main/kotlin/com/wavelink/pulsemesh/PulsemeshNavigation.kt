@@ -14,11 +14,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.CircleShape
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.text.font.FontWeight
+import kotlinx.coroutines.delay
 import androidx.compose.ui.unit.dp
 import java.util.Locale
+import kotlin.math.absoluteValue
+import kotlin.math.cos
+import kotlin.math.sin
 
 /** Compact peer model used by the discovery destination. */
 data class PulsemeshPeerUiItem(
@@ -29,6 +35,121 @@ data class PulsemeshPeerUiItem(
     val roleLabel: String,
     val rssi: Int
 )
+
+/** Green radar sweep showing discovered peer positions by signal strength. */
+@Composable
+private fun RadarScreen(
+    peers: List<PulsemeshPeerUiItem>,
+    scanning: Boolean,
+    modifier: Modifier = Modifier
+) {
+    var sweepAngle by remember { mutableFloatStateOf(0f) }
+    if (scanning) {
+        LaunchedEffect(Unit) {
+            while (true) {
+                delay(50)
+                sweepAngle = (sweepAngle + 5f) % 360f
+            }
+        }
+    }
+
+    val centerDp = 120f
+    val maxRadiusDp = 100f
+
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = if (scanning) "Scanning for nearby devices…" else "Nearby devices",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+
+        Box(
+            modifier = Modifier.size((maxRadiusDp * 2f + 20).dp),
+            contentAlignment = Alignment.Center
+        ) {
+            // Outer radar ring
+            Surface(
+                color = Color(0xFF00FF00).copy(alpha = 0.15f),
+                shape = CircleShape,
+                modifier = Modifier.size((maxRadiusDp * 2f).dp)
+            ) {
+                // Inner range rings
+                Surface(
+                    color = Color(0xFF00FF00).copy(alpha = 0.08f),
+                    shape = CircleShape,
+                    modifier = Modifier.size((maxRadiusDp * 1.5f).dp)
+                ) {
+                    Surface(
+                        color = Color(0xFF00FF00).copy(alpha = 0.05f),
+                        shape = CircleShape,
+                        modifier = Modifier.size((maxRadiusDp * 1.0f).dp)
+                    ) {
+                        Surface(
+                            color = Color(0xFF00FF00).copy(alpha = 0.03f),
+                            shape = CircleShape,
+                            modifier = Modifier.size((maxRadiusDp * 0.5f).dp)
+                        ) {
+                            // Center point — this device
+                            Surface(
+                                color = Color(0xFFFFFFFF),
+                                shape = CircleShape,
+                                modifier = Modifier.size(10.dp)
+                            ) {
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Peer dots positioned by RSSI-based distance and stable angle
+            peers.forEach { peer ->
+                val rssiClamped = peer.rssi.coerceIn(-100, -30)
+                val distanceFactor = 1f - ((rssiClamped + 100) / 70f)
+                val radius = maxRadiusDp * distanceFactor * 0.85f
+
+                val angleDeg = (peer.deviceAddress.hashCode().toFloat().absoluteValue % 360f)
+                val angleRad = Math.toRadians(angleDeg.toDouble())
+
+                val dotX = centerDp + radius * cos(angleRad).toFloat()
+                val dotY = centerDp - radius * sin(angleRad).toFloat()
+
+                // Estimate sweep proximity for glow effect
+                val sweepDiff = Math.abs(sweepAngle - angleDeg).toFloat()
+                val sweepProximity = if (sweepDiff > 180f) 360f - sweepDiff else sweepDiff
+                val isHighlighted = sweepProximity < 15f
+
+                Surface(
+                    color = if (isHighlighted) Color(0xFFFFFF00) else Color(0xFF00FF00),
+                    shape = CircleShape,
+                    modifier = Modifier.size(10.dp)
+                ) {
+                }
+            }
+        }
+
+        // Range legend
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = "RSSI:",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            (1..4).forEach { bar ->
+                Surface(
+                    color = Color(0xFF00FF00),
+                    modifier = Modifier.size(6.dp, 6.dp)
+                ) {
+                }
+            }
+        }
+    }
+}
 
 /** Top-level welcome flow and independent destinations for each Pulsemesh feature. */
 private enum class PulsemeshPage(val title: String, val subtitle: String, val symbol: String) {
@@ -67,6 +188,13 @@ fun PulsemeshNavigation(
 ) {
     val context = LocalContext.current
     var page by rememberSaveable { mutableStateOf("welcome") }
+    var scanning by remember { mutableStateOf(false) }
+    LaunchedEffect(scanning) {
+        if (scanning) {
+            delay(30000)
+            scanning = false
+        }
+    }
     BackHandler(enabled = page != "welcome") { page = if (page == "home") "welcome" else "home" }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp),
@@ -142,10 +270,15 @@ fun PulsemeshNavigation(
                         when (page) {
                             "devices" -> {
                                 Text(wifiStatus)
-                                Button(onDiscover, Modifier.fillMaxWidth()) { Text("Scan Bluetooth devices") }
-                                Button(onDiscoverWifi, Modifier.fillMaxWidth()) { Text("Discover Wi-Fi Direct peers") }
+                                Button({ scanning = true; onDiscover() }, Modifier.fillMaxWidth()) { Text("Scan Bluetooth devices") }
+                                Button({ scanning = true; onDiscoverWifi() }, Modifier.fillMaxWidth()) { Text("Discover Wi-Fi Direct peers") }
                                 if (wifiGroupOwnerAddress.isNotBlank()) Text("Connected group owner: " + wifiGroupOwnerAddress)
                                 Text("Nearby Pulsemesh devices (" + discoveredPeers.size + ")", style = MaterialTheme.typography.titleMedium)
+                                RadarScreen(
+                                    peers = discoveredPeers,
+                                    scanning = scanning,
+                                    modifier = Modifier.fillMaxWidth().height(300.dp)
+                                )
                                 Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF122743))) {
                                     Column(Modifier.fillMaxWidth().padding(14.dp)) {
                                         Text("Relay storage", color = Color(0xFF65E7D2))
