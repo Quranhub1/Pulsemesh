@@ -2,12 +2,21 @@ package com.wavelink.pulsemesh
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -146,6 +155,7 @@ fun PulsemeshNavigation(
                                 Button(onDiscoverWifi, Modifier.fillMaxWidth()) { Text("Discover Wi-Fi Direct peers") }
                                 if (wifiGroupOwnerAddress.isNotBlank()) Text("Connected group owner: " + wifiGroupOwnerAddress)
                                 Text("Nearby Pulsemesh devices (" + discoveredPeers.size + ")", style = MaterialTheme.typography.titleMedium)
+                                PeerRadar(peers = discoveredPeers)
                                 Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF122743))) {
                                     Column(Modifier.fillMaxWidth().padding(14.dp)) {
                                         Text("Relay storage", color = Color(0xFF65E7D2))
@@ -276,6 +286,43 @@ fun PulsemeshNavigation(
                     }
                 }
             }
+        }
+    }
+}
+
+
+@Composable
+private fun PeerRadar(peers: List<PulsemeshPeerUiItem>) {
+    val transition = rememberInfiniteTransition(label = "peer-radar")
+    val sweep by transition.animateFloat(0f, 360f, infiniteRepeatable(tween(3200), RepeatMode.Restart), label = "radar-sweep")
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF071B2C))) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("LIVE PEER RADAR", color = Color(0xFF65E7D2), style = MaterialTheme.typography.labelLarge)
+                Text(peers.size.toString() + " detected", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Canvas(Modifier.fillMaxWidth().height(218.dp)) {
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val radius = minOf(size.width * 0.39f, size.height * 0.43f)
+                val ring = Color(0xFF1D6470)
+                listOf(0.25f, 0.5f, 0.75f, 1f).forEach { drawCircle(ring, radius * it, center, style = Stroke(1.dp.toPx())) }
+                drawLine(ring, Offset(center.x - radius, center.y), Offset(center.x + radius, center.y), 1.dp.toPx())
+                drawLine(ring, Offset(center.x, center.y - radius), Offset(center.x, center.y + radius), 1.dp.toPx())
+                val radians = Math.toRadians((sweep - 90f).toDouble())
+                val end = Offset(center.x + kotlin.math.cos(radians).toFloat() * radius, center.y + kotlin.math.sin(radians).toFloat() * radius)
+                drawLine(Color(0xFF42E6C2), center, end, 2.dp.toPx(), cap = StrokeCap.Round)
+                peers.forEachIndexed { index, peer ->
+                    val angle = Math.toRadians((index * 137.5 - 90.0).toDouble())
+                    val strength = ((peer.rssi + 100f) / 65f).coerceIn(0f, 1f)
+                    val distance = radius * (0.88f - strength * 0.55f)
+                    val point = Offset(center.x + kotlin.math.cos(angle).toFloat() * distance, center.y + kotlin.math.sin(angle).toFloat() * distance)
+                    drawLine(Color(0xFF65E7D2).copy(alpha = 0.4f), center, point, 1.dp.toPx())
+                    drawCircle(Color(0xFF65E7D2).copy(alpha = 0.18f), 10.dp.toPx(), point)
+                    drawCircle(Color(0xFF65E7D2), 4.dp.toPx(), point)
+                }
+                drawCircle(Color(0xFFFFC66D), 4.dp.toPx(), center)
+            }
+            Text(if (peers.isEmpty()) "Scanning area • no Pulsemesh BLE peers detected yet" else "Approximate proximity: stronger signal appears nearer the centre.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
