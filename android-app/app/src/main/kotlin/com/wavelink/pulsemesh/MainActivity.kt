@@ -18,6 +18,17 @@ import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.weight
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -139,26 +150,48 @@ private var pendingNotificationAction: (() -> Unit)? = null
     status = "Secure identity unavailable: " + (it.message ?: "Android Keystore error")
    }
   if (CallSession.ensure(this) == null) status = "Voice manager unavailable: secure identity/keystore error"
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.layout.fillMaxWidth
   setContent {
    val callUiState by CallSession.state.collectAsState()
    val transferUi by TransferSession.state.collectAsState()
    val receiverActive by TransferSession.receiverActive.collectAsState()
    var selectedTab by androidx.compose.runtime.remember { mutableStateOf("Home") }
-   MaterialTheme {
+   val pulseScheme = androidx.compose.material3.lightColorScheme(
+    primary = Color(0xFF2457E6), onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFE2E9FF), onPrimaryContainer = Color(0xFF10265F),
+    secondary = Color(0xFF008F95), onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFD5F5F1), onSecondaryContainer = Color(0xFF003D40),
+    tertiary = Color(0xFF7652D6), onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFEDE4FF), onTertiaryContainer = Color(0xFF2D165E),
+    background = Color(0xFFF4F6FC), onBackground = Color(0xFF17213B),
+    surface = Color(0xFFFFFFFF), onSurface = Color(0xFF17213B),
+    surfaceVariant = Color(0xFFE9EDF7), onSurfaceVariant = Color(0xFF59647C),
+    outline = Color(0xFFD6DDED)
+   )
+   MaterialTheme(colorScheme = pulseScheme) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
      androidx.compose.material3.Scaffold(
       containerColor = MaterialTheme.colorScheme.background,
       bottomBar = {
-       androidx.compose.material3.NavigationBar {
+       androidx.compose.material3.NavigationBar(
+        containerColor = Color(0xFFFFFFFF), contentColor = Color(0xFF2457E6), tonalElevation = 10.dp
+       ) {
         listOf("Home", "Messages", "Calls", "Share", "Settings").forEach { tab ->
          androidx.compose.material3.NavigationBarItem(
           selected = selectedTab == tab,
           onClick = { selectedTab = tab },
-          icon = { Text(when(tab) { "Home" -> "⌂"; "Messages" -> "✉"; "Calls" -> "☎"; "Share" -> "⇧"; else -> "⚙" }, style = MaterialTheme.typography.titleMedium) },
-          label = { Text(tab) }
+          icon = {
+           Surface(shape = CircleShape, color = if (selectedTab == tab) Color(0xFFE2E9FF) else Color.Transparent) {
+            Text(when(tab) { "Home" -> "⌂"; "Messages" -> "✉"; "Calls" -> "☎"; "Share" -> "⇧"; else -> "⚙" },
+             modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+             style = MaterialTheme.typography.titleMedium,
+             color = if (selectedTab == tab) Color(0xFF2457E6) else Color(0xFF77819A))
+           }
+          },
+          label = { Text(tab, fontWeight = if (selectedTab == tab) FontWeight.SemiBold else FontWeight.Normal) },
+          colors = NavigationBarItemDefaults.colors(
+           selectedIconColor = Color(0xFF2457E6), selectedTextColor = Color(0xFF2457E6),
+           indicatorColor = Color.Transparent, unselectedIconColor = Color(0xFF77819A),
+           unselectedTextColor = Color(0xFF77819A))
          )
         }
        }
@@ -166,15 +199,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
      ) { inset ->
       Column(
        Modifier.fillMaxSize().padding(inset).padding(horizontal = 20.dp, vertical = 12.dp)
+        .background(Brush.verticalGradient(listOf(Color(0xFFF7F9FF), Color(0xFFEEF3FC), Color(0xFFF7F8FC))))
         .verticalScroll(rememberScrollState()),
        verticalArrangement = Arrangement.spacedBy(14.dp)
       ) {
        Row(horizontalArrangement = Arrangement.SpaceBetween) {
         Column(Modifier.weight(1f)) {
-         Text("PULSEMESH", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-         Text(selectedTab, style = MaterialTheme.typography.headlineMedium)
+         Text("P U L S E M E S H", style = MaterialTheme.typography.labelLarge, color = Color(0xFF2457E6), fontWeight = FontWeight.Bold)
+         Text(selectedTab, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color(0xFF17213B))
         }
-        androidx.compose.material3.AssistChip(onClick = { selectedTab = "Settings" }, label = { Text(if (trustedPeerFingerprint.isNotBlank()) "Peer trusted" else "Not paired") })
+        androidx.compose.material3.AssistChip(
+         onClick = { selectedTab = "Settings" },
+         colors = androidx.compose.material3.AssistChipDefaults.assistChipColors(
+          containerColor = if (trustedPeerFingerprint.isNotBlank()) Color(0xFFD5F5F1) else Color(0xFFFFEEDB),
+          labelColor = if (trustedPeerFingerprint.isNotBlank()) Color(0xFF006B65) else Color(0xFF92510B)),
+         label = { Text(if (trustedPeerFingerprint.isNotBlank()) "● Peer trusted" else "● Not paired", fontWeight = FontWeight.SemiBold) }
+        )
        }
        when (selectedTab) {
         "Home" -> {
@@ -187,10 +227,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
           }
          }
          Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-          androidx.compose.material3.Card(Modifier.weight(1f)) { Column(Modifier.padding(14.dp)) { Text("RELAY CACHE", style = MaterialTheme.typography.labelSmall); Text("%.1f MB".format(Locale.ROOT, RelayRuntime.cacheMb), style = MaterialTheme.typography.titleLarge) } }
-          androidx.compose.material3.Card(Modifier.weight(1f)) { Column(Modifier.padding(14.dp)) { Text("TRUSTED PEERS", style = MaterialTheme.typography.labelSmall); Text("${trustedPeers.size}", style = MaterialTheme.typography.titleLarge) } }
+          androidx.compose.material3.Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = Color(0xFFE8EDFF))) { Column(Modifier.padding(16.dp)) { Text("RELAY CACHE", style = MaterialTheme.typography.labelSmall, color = Color(0xFF2457E6), fontWeight = FontWeight.Bold); Text("%.1f MB".format(Locale.ROOT, RelayRuntime.cacheMb), style = MaterialTheme.typography.titleLarge, color = Color(0xFF17213B), fontWeight = FontWeight.Bold) } }
+          androidx.compose.material3.Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = Color(0xFFDDF6F2))) { Column(Modifier.padding(16.dp)) { Text("TRUSTED PEERS", style = MaterialTheme.typography.labelSmall, color = Color(0xFF008F95), fontWeight = FontWeight.Bold); Text("${trustedPeers.size}", style = MaterialTheme.typography.titleLarge, color = Color(0xFF17213B), fontWeight = FontWeight.Bold) } }
          }
-         Text("Nearby devices", style = MaterialTheme.typography.titleLarge)
+         Text("Nearby devices", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color(0xFF17213B))
          if (discovered.isEmpty()) Text("No Pulsemesh peers detected. Start discovery on both devices and keep Bluetooth enabled.", color = MaterialTheme.colorScheme.onSurfaceVariant)
          discovered.forEach { peer ->
           androidx.compose.material3.Card(Modifier.fillMaxWidth()) {
@@ -225,7 +265,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
           Text("Voice calling", style = MaterialTheme.typography.titleLarge)
           Text(callUiState.status)
           Text(if (wifiGroupOwnerAddress.isBlank()) "Connect to a Wi-Fi Direct peer before calling." else "Connected peer: $wifiGroupOwnerAddress")
-          Button(onClick = { startVoiceCallToGroupOwner() }, enabled = !isWifiGroupOwner && wifiGroupOwnerAddress.isNotBlank() && trustedPeerFingerprint.isNotBlank(), modifier = Modifier.fillMaxSize()) { Text("Call connected peer") }
+          Button(onClick = { startVoiceCallToGroupOwner() }, enabled = !isWifiGroupOwner && wifiGroupOwnerAddress.isNotBlank() && trustedPeerFingerprint.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Call connected peer") }
           callUiState.incoming?.let { incoming ->
            Text("Incoming call from ${incoming.senderIp}")
            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -241,18 +281,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
           Text("Private file sharing", style = MaterialTheme.typography.titleLarge)
           Text(transferUi.status)
           if (transferUi.received > 0) Text("${transferUi.received} file(s) received")
-          Button(onClick = { filePicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxSize()) { Text("Choose files") }
+          Button(onClick = { filePicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("Choose files") }
           if (isWifiGroupOwner) {
-           Button(onClick = { startSecureReceive() }, enabled = !receiverActive, modifier = Modifier.fillMaxSize()) { Text("Start secure receiver") }
+           Button(onClick = { startSecureReceive() }, enabled = !receiverActive, modifier = Modifier.fillMaxWidth()) { Text("Start secure receiver") }
            TextButton(onClick = { stopSecureReceive() }, enabled = receiverActive) { Text("Stop receiver") }
           } else {
-           Button(onClick = { sendSharedFiles() }, enabled = wifiGroupOwnerAddress.isNotBlank() && trustedPeerFingerprint.isNotBlank(), modifier = Modifier.fillMaxSize()) { Text("Send latest selected file") }
+           Button(onClick = { sendSharedFiles() }, enabled = wifiGroupOwnerAddress.isNotBlank() && trustedPeerFingerprint.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Send latest selected file") }
           }
          } }
          androidx.compose.material3.Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text("Browser portal", style = MaterialTheme.typography.titleLarge)
           Text(if (portalRunning) "Portal is running with TLS" else "Share files with devices on your local network")
-          Button(onClick = { togglePortal() }, modifier = Modifier.fillMaxSize()) { Text(if (portalRunning) "Stop browser portal" else "Start browser portal") }
+          Button(onClick = { togglePortal() }, modifier = Modifier.fillMaxWidth()) { Text(if (portalRunning) "Stop browser portal" else "Start browser portal") }
           if (portalAddress.isNotBlank()) Text(portalAddress, style = MaterialTheme.typography.bodySmall)
          } }
         }
@@ -263,7 +303,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
           Text(identityFingerprint, style = MaterialTheme.typography.bodySmall)
           OutlinedTextField(value = trustedPeerLabelInput, onValueChange = { trustedPeerLabelInput = it }, label = { Text("Trusted peer name") }, singleLine = true)
           OutlinedTextField(value = trustedFingerprintInput, onValueChange = { trustedFingerprintInput = it.trim() }, label = { Text("Peer SHA-256 fingerprint") }, singleLine = true)
-          Button(onClick = { trustEnteredPeer() }, enabled = trustedFingerprintInput.matches(Regex("(?i)^[0-9a-f]{64}$")) && trustedPeerLabelInput.isNotBlank(), modifier = Modifier.fillMaxSize()) { Text("Save verified peer") }
+          Button(onClick = { trustEnteredPeer() }, enabled = trustedFingerprintInput.matches(Regex("(?i)^[0-9a-f]{64}$")) && trustedPeerLabelInput.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Save verified peer") }
           trustedPeers.forEach { (fingerprint, label) ->
            Row(horizontalArrangement = Arrangement.SpaceBetween) {
             TextButton(onClick = { trustedPeerFingerprint = fingerprint }) { Text((if (trustedPeerFingerprint == fingerprint) "✓ " else "") + label) }
@@ -281,7 +321,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
          } }
         }
        }
-       Text("PULSEMESH • Private. Local. Resilient.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+       Text("PULSEMESH  •  PRIVATE. LOCAL. RESILIENT.", style = MaterialTheme.typography.labelSmall, color = Color(0xFF7B849B), fontWeight = FontWeight.SemiBold)
       }
      }
     }
