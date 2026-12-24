@@ -1452,6 +1452,7 @@ class MainActivity : ComponentActivity() {
 
   override fun onStop() {
     wifiDirectController?.close()
+    wifiDirectController = null
     scanner?.stop()
     advertiser?.stop()
     peerExpiryJob?.cancel()
