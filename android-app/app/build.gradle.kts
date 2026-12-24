@@ -1,9 +1,18 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose") }
 
-val releaseStoreFile = providers.environmentVariable("PULSEMESH_RELEASE_STORE_FILE").orNull?.takeIf { it.isNotBlank() }?.let { rootProject.file(it) }
-val releaseStorePassword = providers.environmentVariable("PULSEMESH_RELEASE_STORE_PASSWORD").orNull
-val releaseKeyAlias = providers.environmentVariable("PULSEMESH_RELEASE_KEY_ALIAS").orNull
-val releaseKeyPassword = providers.environmentVariable("PULSEMESH_RELEASE_KEY_PASSWORD").orNull
+fun releaseEnvironment(name: String): String? =
+    providers.environmentVariable(name).orNull?.takeIf { it.isNotBlank() }
+
+val releaseStoreFile = releaseEnvironment("PULSEMESH_RELEASE_STORE_FILE")?.let { rootProject.file(it) }
+val releaseStorePassword = releaseEnvironment("PULSEMESH_RELEASE_STORE_PASSWORD")
+val releaseKeyAlias = releaseEnvironment("PULSEMESH_RELEASE_KEY_ALIAS")
+val releaseKeyPassword = releaseEnvironment("PULSEMESH_RELEASE_KEY_PASSWORD")
+
+if (releaseStoreFile != null &&
+    (releaseStorePassword == null || releaseKeyAlias == null || releaseKeyPassword == null)
+) {
+    error("PULSEMESH_RELEASE_STORE_FILE requires PULSEMESH_RELEASE_STORE_PASSWORD, PULSEMESH_RELEASE_KEY_ALIAS, and PULSEMESH_RELEASE_KEY_PASSWORD to be non-blank")
+}
 
 android {
  namespace = "com.wavelink.pulsemesh"; compileSdk = 35
@@ -29,6 +38,6 @@ android {
  kotlinOptions { jvmTarget = "17" }; buildFeatures { compose = true }
 }
 dependencies {
- implementation(project(":android-app:app-ui")); implementation(project(":android-app:core-discovery")); implementation(project(":android-app:media-transfer")); implementation(project(":android-app:relay-cache")); implementation(project(":android-app:security-vault")); implementation(project(":android-app:transport-wifi")); implementation(project(":android-app:voice-engine")); implementation(project(":shared-protocol"))
+ implementation(project(":android-app:core-discovery")); implementation(project(":android-app:media-transfer")); implementation(project(":android-app:relay-cache")); implementation(project(":android-app:security-vault")); implementation(project(":android-app:transport-wifi")); implementation(project(":android-app:voice-engine")); implementation(project(":shared-protocol"))
  implementation(platform("androidx.compose:compose-bom:2024.12.01")); implementation("androidx.activity:activity-compose:1.9.3"); implementation("androidx.compose.foundation:foundation"); implementation("androidx.compose.material3:material3"); implementation("androidx.compose.ui:ui"); implementation("androidx.core:core-ktx:1.15.0"); implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7"); testImplementation("junit:junit:4.13.2")
 }
