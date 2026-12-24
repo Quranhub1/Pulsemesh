@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -152,8 +153,20 @@ private var pendingNotificationAction: (() -> Unit)? = null
    val callUiState by CallSession.state.collectAsState()
    val transferUi by TransferSession.state.collectAsState()
    val receiverActive by TransferSession.receiverActive.collectAsState()
-   MaterialTheme {
-    Surface(Modifier.fillMaxSize()) {
+   MaterialTheme(
+    colorScheme = darkColorScheme(
+     primary = Color(0xFF27D7C0),
+     onPrimary = Color(0xFF06201E),
+     secondary = Color(0xFF5B9CFF),
+     onSecondary = Color.White,
+     tertiary = Color(0xFFFFB86B),
+     background = Color(0xFF081426),
+     surface = Color(0xFF101D35),
+     onSurface = Color(0xFFF2F6FF),
+     onSurfaceVariant = Color(0xFFB8C8DD)
+    )
+   ) {
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
      Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
       Card(
        modifier = Modifier.fillMaxWidth(),
