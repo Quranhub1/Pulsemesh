@@ -36,7 +36,7 @@ data class PulsemeshPeerUiItem(
     val rssi: Int
 )
 
-/** Green radar sweep showing discovered peer positions by signal strength. */
+/** Green radar sweep with correctly positioned peer markers and a visible sweep line. */
 @Composable
 private fun RadarScreen(
     peers: List<PulsemeshPeerUiItem>,
@@ -44,109 +44,106 @@ private fun RadarScreen(
     modifier: Modifier = Modifier
 ) {
     var sweepAngle by remember { mutableFloatStateOf(0f) }
-    if (scanning) {
-        LaunchedEffect(Unit) {
+    LaunchedEffect(scanning) {
+        if (scanning) {
             while (true) {
-                delay(50)
-                sweepAngle = (sweepAngle + 5f) % 360f
+                delay(32)
+                sweepAngle = (sweepAngle + 3.5f) % 360f
             }
         }
     }
 
-    val centerDp = 120f
-    val maxRadiusDp = 100f
-
+    val radarGreen = Color(0xFF39F58A)
+    val radarMuted = Color(0xFF39F58A).copy(alpha = 0.24f)
     Column(
         modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
-            text = if (scanning) "Scanning for nearby devices…" else "Nearby devices",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface
+            text = if (scanning) "SCANNING • ${peers.size} PEER(S)" else "RADAR • ${peers.size} PEER(S)",
+            style = MaterialTheme.typography.labelLarge,
+            color = radarGreen
         )
-
-        Box(
-            modifier = Modifier.size((maxRadiusDp * 2f + 20).dp),
-            contentAlignment = Alignment.Center
+        androidx.compose.foundation.Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(224.dp)
         ) {
-            // Outer radar ring
-            Surface(
-                color = Color(0xFF00FF00).copy(alpha = 0.15f),
-                shape = CircleShape,
-                modifier = Modifier.size((maxRadiusDp * 2f).dp)
-            ) {
-                // Inner range rings
-                Surface(
-                    color = Color(0xFF00FF00).copy(alpha = 0.08f),
-                    shape = CircleShape,
-                    modifier = Modifier.size((maxRadiusDp * 1.5f).dp)
-                ) {
-                    Surface(
-                        color = Color(0xFF00FF00).copy(alpha = 0.05f),
-                        shape = CircleShape,
-                        modifier = Modifier.size((maxRadiusDp * 1.0f).dp)
-                    ) {
-                        Surface(
-                            color = Color(0xFF00FF00).copy(alpha = 0.03f),
-                            shape = CircleShape,
-                            modifier = Modifier.size((maxRadiusDp * 0.5f).dp)
-                        ) {
-                            // Center point — this device
-                            Surface(
-                                color = Color(0xFFFFFFFF),
-                                shape = CircleShape,
-                                modifier = Modifier.size(10.dp)
-                            ) {
-                            }
-                        }
-                    }
-                }
+            val centerX = size.width / 2f
+            val centerY = size.height / 2f
+            val radius = (size.minDimension / 2f) - 12.dp.toPx()
+
+            // Four concentric range rings and cardinal guides.
+            for (ring in 1..4) {
+                drawCircle(
+                    color = if (ring == 4) radarGreen.copy(alpha = 0.75f) else radarMuted,
+                    radius = radius * ring / 4f,
+                    center = androidx.compose.ui.geometry.Offset(centerX, centerY),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                        width = if (ring == 4) 1.8.dp.toPx() else 1.dp.toPx()
+                    )
+                )
+            }
+            drawLine(radarMuted, androidx.compose.ui.geometry.Offset(centerX - radius, centerY),
+                androidx.compose.ui.geometry.Offset(centerX + radius, centerY), 1.dp.toPx())
+            drawLine(radarMuted, androidx.compose.ui.geometry.Offset(centerX, centerY - radius),
+                androidx.compose.ui.geometry.Offset(centerX, centerY + radius), 1.dp.toPx())
+
+            // Rotating sweep beam and a soft trailing sector.
+            if (scanning) {
+                drawArc(
+                    color = radarGreen.copy(alpha = 0.12f),
+                    startAngle = sweepAngle - 42f,
+                    sweepAngle = 42f,
+                    useCenter = true,
+                    topLeft = androidx.compose.ui.geometry.Offset(centerX - radius, centerY - radius),
+                    size = androidx.compose.ui.geometry.Size(radius * 2f, radius * 2f)
+                )
+                val radians = Math.toRadians(sweepAngle.toDouble())
+                val end = androidx.compose.ui.geometry.Offset(
+                    centerX + radius * kotlin.math.cos(radians).toFloat(),
+                    centerY + radius * kotlin.math.sin(radians).toFloat()
+                )
+                drawLine(radarGreen.copy(alpha = 0.95f),
+                    androidx.compose.ui.geometry.Offset(centerX, centerY), end, 2.dp.toPx())
             }
 
-            // Peer dots positioned by RSSI-based distance and stable angle
+            // RSSI is only a rough proximity indicator, not a physical distance.
             peers.forEach { peer ->
-                val rssiClamped = peer.rssi.coerceIn(-100, -30)
-                val distanceFactor = 1f - ((rssiClamped + 100) / 70f)
-                val radius = maxRadiusDp * distanceFactor * 0.85f
-
-                val angleDeg = (peer.deviceAddress.hashCode().toFloat().absoluteValue % 360f)
-                val angleRad = Math.toRadians(angleDeg.toDouble())
-
-                val dotX = centerDp + radius * cos(angleRad).toFloat()
-                val dotY = centerDp - radius * sin(angleRad).toFloat()
-
-                // Estimate sweep proximity for glow effect
-                val sweepDiff = Math.abs(sweepAngle - angleDeg).toFloat()
-                val sweepProximity = if (sweepDiff > 180f) 360f - sweepDiff else sweepDiff
-                val isHighlighted = sweepProximity < 15f
-
-                Surface(
-                    color = if (isHighlighted) Color(0xFFFFFF00) else Color(0xFF00FF00),
-                    shape = CircleShape,
-                    modifier = Modifier.size(10.dp)
-                ) {
+                val safeRssi = peer.rssi.coerceIn(-100, -30)
+                val proximity = (safeRssi + 100) / 70f
+                val peerRadius = radius * (0.88f - proximity * 0.68f)
+                val angle = Math.toRadians(
+                    Math.floorMod(peer.deviceAddress.hashCode(), 360).toDouble()
+                )
+                val point = androidx.compose.ui.geometry.Offset(
+                    centerX + peerRadius * kotlin.math.cos(angle).toFloat(),
+                    centerY + peerRadius * kotlin.math.sin(angle).toFloat()
+                )
+                val delta = kotlin.math.abs(((sweepAngle - Math.toDegrees(angle).toFloat() + 540f) % 360f) - 180f)
+                val highlighted = scanning && delta < 13f
+                if (highlighted) {
+                    drawCircle(radarGreen.copy(alpha = 0.25f), 11.dp.toPx(), point)
                 }
+                drawCircle(
+                    color = if (highlighted) Color(0xFFFFE66D) else radarGreen,
+                    radius = if (highlighted) 5.5.dp.toPx() else 4.5.dp.toPx(),
+                    center = point
+                )
             }
+            // Local device marker.
+            drawCircle(Color.White, 5.dp.toPx(), androidx.compose.ui.geometry.Offset(centerX, centerY))
+            drawCircle(radarGreen, 8.dp.toPx(), androidx.compose.ui.geometry.Offset(centerX, centerY),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()))
         }
-
-        // Range legend
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = "RSSI:",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            (1..4).forEach { bar ->
-                Surface(
-                    color = Color(0xFF00FF00),
-                    modifier = Modifier.size(6.dp, 6.dp)
-                ) {
-                }
-            }
+            Text("WEAK", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("SIGNAL STRENGTH • ESTIMATED", style = MaterialTheme.typography.labelSmall, color = radarGreen)
+            Text("STRONG", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
