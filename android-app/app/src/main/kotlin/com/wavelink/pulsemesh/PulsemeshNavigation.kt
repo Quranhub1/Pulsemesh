@@ -167,7 +167,7 @@ fun PulsemeshNavigation(
     pendingPairingRequest: IncomingPairingRequest?, pairingStatus: String,
     onStartShakePairing: () -> Unit, shakePairingArmed: Boolean, shakePairingStatus: String,
     wifiStatus: String, wifiGroupOwnerAddress: String,
-    isWifiGroupOwner: Boolean, callStatus: String, callActive: Boolean, speakerphone: Boolean, callVolumePercent: Int, onToggleSpeakerphone: () -> Unit, onCallVolumeChange: (Int) -> Unit, callQualityStatus: String, incomingCall: com.wavelink.voice.IncomingCall?, onEndCall: () -> Unit,
+    isWifiGroupOwner: Boolean, callStatus: String, callActive: Boolean, speakerphone: Boolean, callVolumePercent: Int, onToggleSpeakerphone: () -> Unit, onCallVolumeChange: (Int) -> Unit, callQualityStatus: String, incomingCall: com.wavelink.voice.IncomingCall?, callHistory: List<CallHistoryEntry>, onEndCall: () -> Unit,
     transferStatus: String, transferItems: List<TransferSession.FileProgress>, receivedCount: Int, receiverActive: Boolean,
     wifiPeers: List<android.net.wifi.p2p.WifiP2pDevice>, selectedCallPeerAddress: String, selectedCallPeerName: String,
     callPeers: List<DiscoveredCallPeer>, selectedCallPeerFingerprint: String, onSelectDiscoveredCallPeer: (String) -> Unit,
@@ -468,6 +468,41 @@ fun PulsemeshNavigation(
                                         Text("No incoming call", color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
+                                Text("CALL HISTORY", style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold)
+                                if (callHistory.isEmpty()) {
+                                    Text("No calls recorded yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                } else {
+                                    callHistory.forEach { entry ->
+                                        Card(
+                                            Modifier.fillMaxWidth(),
+                                            colors = CardDefaults.cardColors(containerColor = Color(0xFF122743))
+                                        ) {
+                                            Column(
+                                                Modifier.fillMaxWidth().padding(14.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                    Text(entry.peer, fontWeight = FontWeight.SemiBold)
+                                                    Text(entry.outcome, color = if (entry.outcome == "Missed" || entry.outcome == "Declined")
+                                                        MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                                                }
+                                                Text(entry.direction + " call • " +
+                                                    java.text.DateFormat.getDateTimeInstance().format(java.util.Date(entry.startedAtMs)),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text("Call period: " + formatCallDuration(entry.callPeriodMs),
+                                                    style = MaterialTheme.typography.bodySmall)
+                                                Text("Conversation: " + formatCallDuration(entry.conversationMs),
+                                                    style = MaterialTheme.typography.bodySmall)
+                                                if (entry.endedAtMs == 0L) {
+                                                    Text("In progress", style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.primary)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                             "trusted" -> {
                                 Text("Nearby devices", style = MaterialTheme.typography.titleMedium)
@@ -714,4 +749,14 @@ fun PulsemeshNavigation(
             }
         }
     }
+}
+
+
+private fun formatCallDuration(durationMs: Long): String {
+    val totalSeconds = (durationMs.coerceAtLeast(0L) / 1000L)
+    val hours = totalSeconds / 3600L
+    val minutes = (totalSeconds % 3600L) / 60L
+    val seconds = totalSeconds % 60L
+    return if (hours > 0L) "%d:%02d:%02d".format(hours, minutes, seconds)
+    else "%02d:%02d".format(minutes, seconds)
 }
