@@ -159,7 +159,8 @@ object TransferSession {
         files: List<File>,
         host: String,
         fingerprint: String,
-        cipher: SharedFileCipher
+        cipher: SharedFileCipher,
+        deleteAfterSend: Boolean = false
     ) {
         ensure(context)
         val app = appContext ?: return
@@ -258,6 +259,7 @@ object TransferSession {
                         )
                     }
                 } finally {
+                    if (deleteAfterSend) runCatching { file.delete() }
                     sendJobs.remove(entry.id)
                     val active = sendActive
                     _state.update {
@@ -277,6 +279,7 @@ object TransferSession {
         } catch (error: Exception) {
             jobs.forEach { (id, job) ->
                 job.cancel()
+                if (deleteAfterSend) validFiles.firstOrNull { file -> entries.any { it.id == id && it.name == file.name } }?.let { runCatching { it.delete() } }
                 updateFile(id) {
                     it.copy(status = "Failed", error = "Could not start background transfer service")
                 }
