@@ -70,7 +70,8 @@ class PortalBrowserActivity : Activity() {
         if (network != null) {
             previousBoundNetwork = getBoundNetworkForProcessCompat()
             boundByThisActivity = true
-            if (!bindProcessToNetwork(network)) {
+            val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            if (!connectivity.bindProcessToNetwork(network)) {
                 boundByThisActivity = false
                 heading.text = "PULSEMESH  •  LOCAL NETWORK"
             }
