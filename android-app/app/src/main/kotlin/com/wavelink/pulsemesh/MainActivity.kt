@@ -224,7 +224,7 @@ class MainActivity : ComponentActivity() {
           wifiPeers = wifiPeers.toList(),
           callPeers = callPeers,
           selectedCallPeerFingerprint = selectedCallPeerFingerprint,
-          onSelectCallPeer = { selectedCallPeerFingerprint = it },
+          onSelectDiscoveredCallPeer = { selectedCallPeerFingerprint = it },
           selectedCallPeerAddress = selectedCallPeerAddress,
           selectedCallPeerName = selectedCallPeerName,
           discoveredPeers = discovered.map { peer ->
