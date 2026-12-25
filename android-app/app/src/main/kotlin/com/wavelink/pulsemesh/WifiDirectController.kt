@@ -30,6 +30,7 @@ class WifiDirectController(
     private var closed = false
     private var operationInFlight = false
     private var connectionPending = false
+    private var connectionAttemptStartedAtNs: Long? = null
     private var pendingRetry: Runnable? = null
 
     private val channelListener: WifiP2pManager.ChannelListener = WifiP2pManager.ChannelListener {
@@ -37,6 +38,7 @@ class WifiDirectController(
             operationInFlight = false
             connectionPending = false
             cancelPendingRetry()
+            AdaptiveTransportRuntime.setAvailability(MeshTransport.WIFI_DIRECT, false)
             onStatus("Wi-Fi Direct system channel was interrupted; reconnecting…")
             channel = manager?.initialize(appContext, Looper.getMainLooper(), channelListener)
             if (channel == null) {
@@ -77,6 +79,7 @@ class WifiDirectController(
                 WifiP2pManager.WIFI_P2P_STATE_CHANGED_ACTION -> {
                     val enabled = intent.getIntExtra(WifiP2pManager.EXTRA_WIFI_STATE,
                         WifiP2pManager.WIFI_P2P_STATE_DISABLED) == WifiP2pManager.WIFI_P2P_STATE_ENABLED
+                    if (!enabled) AdaptiveTransportRuntime.setAvailability(MeshTransport.WIFI_DIRECT, false)
                     onStatus(if (enabled) "Wi-Fi Direct is enabled" else "Wi-Fi Direct is disabled")
                 }
                 WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION -> requestPeers()
@@ -215,6 +218,7 @@ class WifiDirectController(
             .setNetworkName(networkName)
             .setPassphrase(passphrase)
             .build()
+        connectionAttemptStartedAtNs = System.nanoTime()
         runConnect(mgr, ch, config, 0)
     }
 
@@ -239,6 +243,7 @@ class WifiDirectController(
         }
         cancelPendingRetry()
         val config = WifiP2pConfig().apply { deviceAddress = device.deviceAddress }
+        connectionAttemptStartedAtNs = System.nanoTime()
         runConnect(mgr, ch, config, 0)
     }
 
@@ -281,12 +286,25 @@ class WifiDirectController(
             if (!isCurrentChannel(ch) || !connectionPending) return@requestConnectionInfo
             if (info.groupFormed) {
                 connectionPending = false
+                val setupStarted = connectionAttemptStartedAtNs
+                connectionAttemptStartedAtNs = null
+                val setupLatencyMs = setupStarted?.let {
+                    ((System.nanoTime() - it).coerceAtLeast(0L) / 1_000_000L)
+                        .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                }
+                AdaptiveTransportRuntime.setAvailability(
+                    MeshTransport.WIFI_DIRECT,
+                    available = true,
+                    latencyMs = setupLatencyMs
+                )
                 onConnectionChanged(info)
                 onStatus("Wi-Fi Direct connected on this device")
             } else if (attempt < MAX_CONNECTION_CHECKS) {
                 handler.postDelayed({ if (isCurrentChannel(ch)) pollConnectionInfo(mgr, ch, attempt + 1) }, CONNECTION_CHECK_INTERVAL_MS)
             } else {
                 connectionPending = false
+                connectionAttemptStartedAtNs = null
+                AdaptiveTransportRuntime.setAvailability(MeshTransport.WIFI_DIRECT, false)
                 onStatus("Wi-Fi Direct connection timed out. Keep both devices nearby and scan the host QR again.")
             }
         }
@@ -306,7 +324,10 @@ class WifiDirectController(
         val mgr = manager ?: return
         val ch = channel ?: return
         mgr.requestConnectionInfo(ch) { info ->
-            if (isCurrentChannel(ch)) onConnectionChanged(info)
+            if (isCurrentChannel(ch)) {
+                AdaptiveTransportRuntime.setAvailability(MeshTransport.WIFI_DIRECT, info.groupFormed)
+                onConnectionChanged(info)
+            }
         }
     }
 
@@ -320,6 +341,7 @@ class WifiDirectController(
         }
         operationInFlight = false
         connectionPending = false
+        connectionAttemptStartedAtNs = null
     }
 
     companion object {

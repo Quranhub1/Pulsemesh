@@ -128,8 +128,12 @@ class AdaptiveTransportHealthMonitor(
 object AdaptiveTransportRuntime {
     private val monitor = AdaptiveTransportHealthMonitor()
 
-    fun setAvailability(transport: MeshTransport, available: Boolean) =
-        monitor.setAvailability(transport, available)
+    fun setAvailability(
+        transport: MeshTransport,
+        available: Boolean,
+        latencyMs: Int? = null,
+        batteryCost: Float? = null
+    ) = monitor.setAvailability(transport, available, latencyMs, batteryCost)
 
     fun recordSuccess(transport: MeshTransport, setupLatencyMs: Long, bytes: Long, durationMs: Long) =
         monitor.recordSuccess(transport, setupLatencyMs, bytes, durationMs)

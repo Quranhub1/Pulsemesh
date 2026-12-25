@@ -2,6 +2,7 @@ package com.wavelink.pulsemesh
 
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import com.wavelink.protocol.MeshProtocol
 import com.wavelink.security.AndroidPeerIdentityStore
@@ -76,6 +77,7 @@ object CallSession {
                     val audioSession = CallAudioSession(app, onError)
                     try {
                         audioSession.start()
+                        var lastObservedVoicePackets = 0L
                         engine.startSecureCall(
                             host,
                             shortId,
@@ -83,10 +85,19 @@ object CallSession {
                             udpPort,
                             onError = { error ->
                                 audioSession.close()
+                                if (error is java.io.IOException) {
+                                    AdaptiveTransportRuntime.recordFailure(MeshTransport.WIFI_DIRECT)
+                                }
                                 onError(error)
                             },
                             codec = codec,
                             onMetrics = { metrics ->
+                                // Refresh route availability only when the receive counter advances;
+                                // a quiet player thread alone must not keep a dead network path healthy.
+                                if (metrics.receivedPackets > lastObservedVoicePackets) {
+                                    lastObservedVoicePackets = metrics.receivedPackets
+                                    AdaptiveTransportRuntime.setAvailability(MeshTransport.WIFI_DIRECT, true)
+                                }
                                 _state.update { current ->
                                     if (current.active) current.copy(callQuality = formatCallQuality(metrics))
                                     else current
@@ -212,6 +223,7 @@ object CallSession {
         }
         val peerCapabilities = _discoveredPeers.value.firstOrNull { it.fingerprint == fingerprint }
         val selectedCodecId = if (peerCapabilities?.supportedCodecIds?.contains(2) == true) 2 else 1
+        val callSetupStartedAt = SystemClock.elapsedRealtime()
         val started = current.callPeer(
             peerHost = host,
             peerShortId = host.hashCode(),
@@ -223,7 +235,17 @@ object CallSession {
             sampleRateHz = 16_000,
             timeoutMs = 15_000L
         )
-        if (!started) {
+        val setupLatencyMs = (SystemClock.elapsedRealtime() - callSetupStartedAt).coerceAtLeast(0L)
+        if (started) {
+            AdaptiveTransportRuntime.setAvailability(
+                transport = MeshTransport.WIFI_DIRECT,
+                available = true,
+                latencyMs = setupLatencyMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            )
+            AdaptiveTransportRuntime.choose(TransferIntent.VOICE)
+        } else {
+            AdaptiveTransportRuntime.recordFailure(MeshTransport.WIFI_DIRECT)
+            AdaptiveTransportRuntime.choose(TransferIntent.VOICE)
             _state.update { it.copy(status = "Voice call could not start. Check the selected peer and active call state.", active = false) }
         }
         return started

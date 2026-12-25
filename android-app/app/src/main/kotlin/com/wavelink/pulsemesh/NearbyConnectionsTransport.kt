@@ -13,6 +13,7 @@ import com.google.android.gms.nearby.connection.PayloadCallback
 import com.google.android.gms.nearby.connection.PayloadTransferUpdate
 import com.google.android.gms.nearby.connection.Strategy
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Optional high-level peer transport. Nearby Connections coordinates Bluetooth/BLE/Wi-Fi
@@ -37,6 +38,7 @@ class NearbyConnectionsTransport(
     private val connectionStartedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val connectionLatencyMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val transferStartedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val connectedEndpoints = ConcurrentHashMap.newKeySet<String>()
     @Volatile private var closed = false
 
     private val payloadCallback = object : PayloadCallback() {
@@ -76,9 +78,21 @@ class NearbyConnectionsTransport(
                 val status = resolution.status
                 val started = connectionStartedAt.remove(endpointId)
                 if (status.isSuccess) {
-                    started?.let { connectionLatencyMs[endpointId] = ((System.nanoTime() - it).coerceAtLeast(0L) / 1_000_000L) }
-                    AdaptiveTransportRuntime.setAvailability(MeshTransport.NEARBY, true)
-                } else AdaptiveTransportRuntime.recordFailure(MeshTransport.NEARBY)
+                    val setupLatencyMs = started?.let {
+                        ((System.nanoTime() - it).coerceAtLeast(0L) / 1_000_000L)
+                    }
+                    if (setupLatencyMs != null) connectionLatencyMs[endpointId] = setupLatencyMs
+                    connectedEndpoints.add(endpointId)
+                    AdaptiveTransportRuntime.setAvailability(
+                        MeshTransport.NEARBY,
+                        available = true,
+                        latencyMs = setupLatencyMs?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt()
+                    )
+                } else {
+                    connectedEndpoints.remove(endpointId)
+                    AdaptiveTransportRuntime.setAvailability(MeshTransport.NEARBY, connectedEndpoints.isNotEmpty())
+                    AdaptiveTransportRuntime.recordFailure(MeshTransport.NEARBY)
+                }
                 onConnectionState(endpointId, status.isSuccess, status.statusCode)
             }
         }
@@ -87,7 +101,8 @@ class NearbyConnectionsTransport(
             if (!closed) {
                 connectionLatencyMs.remove(endpointId)
                 transferStartedAt.remove(endpointId)
-                AdaptiveTransportRuntime.setAvailability(MeshTransport.NEARBY, false)
+                connectedEndpoints.remove(endpointId)
+                AdaptiveTransportRuntime.setAvailability(MeshTransport.NEARBY, connectedEndpoints.isNotEmpty())
                 onConnectionState(endpointId, false, null)
             }
         }
@@ -95,10 +110,7 @@ class NearbyConnectionsTransport(
 
     private val discoveryCallback = object : EndpointDiscoveryCallback() {
         override fun onEndpointFound(endpointId: String, info: com.google.android.gms.nearby.connection.DiscoveredEndpointInfo) {
-            if (!closed) {
-                AdaptiveTransportRuntime.setAvailability(MeshTransport.NEARBY, true)
-                onEndpointFound(endpointId, info.endpointName)
-            }
+            if (!closed) onEndpointFound(endpointId, info.endpointName)
         }
 
         override fun onEndpointLost(endpointId: String) {
@@ -113,9 +125,7 @@ class NearbyConnectionsTransport(
             serviceId,
             lifecycleCallback,
             AdvertisingOptions.Builder().setStrategy(strategy).build()
-        ).addOnSuccessListener {
-            if (!closed) AdaptiveTransportRuntime.setAvailability(MeshTransport.NEARBY, true)
-        }.addOnFailureListener { error ->
+        ).addOnFailureListener { error ->
             if (!closed) {
                 AdaptiveTransportRuntime.recordFailure(MeshTransport.NEARBY)
                 onError("Nearby advertising failed: ${error.message}")
@@ -129,9 +139,7 @@ class NearbyConnectionsTransport(
             serviceId,
             discoveryCallback,
             DiscoveryOptions.Builder().setStrategy(strategy).build()
-        ).addOnSuccessListener {
-            if (!closed) AdaptiveTransportRuntime.setAvailability(MeshTransport.NEARBY, true)
-        }.addOnFailureListener { error ->
+        ).addOnFailureListener { error ->
             if (!closed) {
                 AdaptiveTransportRuntime.recordFailure(MeshTransport.NEARBY)
                 onError("Nearby discovery failed: ${error.message}")
@@ -200,6 +208,7 @@ class NearbyConnectionsTransport(
             connectionStartedAt.clear()
             connectionLatencyMs.clear()
             transferStartedAt.clear()
+            connectedEndpoints.clear()
             AdaptiveTransportRuntime.setAvailability(MeshTransport.NEARBY, false)
         }
     }
@@ -217,6 +226,7 @@ class NearbyConnectionsTransport(
         connectionStartedAt.clear()
         connectionLatencyMs.clear()
         transferStartedAt.clear()
+        connectedEndpoints.clear()
         AdaptiveTransportRuntime.setAvailability(MeshTransport.NEARBY, false)
     }
 }

@@ -58,3 +58,14 @@ Additional limitations:
 - A production release still needs hardened cross-module quotas, device-to-device integration tests across Android vendors, and a production voice codec/jitter/congestion stack. Release signing is configurable but the checked-in CI/release artifact is unsigned unless signing secrets are provided.
 
 Do not expose the local portal or transport ports to untrusted networks.
+
+
+## Smart connectivity and route telemetry
+
+Pulsemesh maintains separate measurements for authenticated LAN file transfers and the Wi-Fi Direct
+voice media path. The voice path records call setup duration, refreshes route availability while
+media metrics are flowing, and penalizes the route after UDP/audio transport failures. The shared
+adaptive coordinator ranks only observed routes that satisfy the traffic class; it recommends
+failover but does not migrate an active socket or call by itself. See
+[docs/connectivity.md](docs/connectivity.md) for the current support matrix, security constraints,
+and remaining integration work.
