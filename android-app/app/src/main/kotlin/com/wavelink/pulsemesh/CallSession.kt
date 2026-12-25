@@ -271,24 +271,36 @@ object CallSession {
         }.getOrNull()
         if (!routedAddress.isNullOrBlank()) return routedAddress
 
-        // Retain interface enumeration as a fallback for devices with unusual routing behavior.
+        // OEMs do not consistently name the Wi-Fi Direct interface "p2p*".
+        // Match the remote peer's IPv4 subnet first, then prefer an interface whose
+        // name indicates P2P. This avoids returning a mobile-data/Wi-Fi address that
+        // cannot be routed back across the group.
         return runCatching {
+            val peerAddress = java.net.InetAddress.getByName(peerHost) as? Inet4Address
+                ?: return@runCatching null
+            val peerBytes = peerAddress.address
             val interfaces = NetworkInterface.getNetworkInterfaces() ?: return@runCatching null
-            val candidates = mutableListOf<String>()
+            val candidates = mutableListOf<Triple<Int, Int, String>>()
             while (interfaces.hasMoreElements()) {
                 val network = interfaces.nextElement()
-                if (!network.isUp || network.isLoopback) continue
-                val p2pInterface = network.name.contains("p2p", ignoreCase = true)
-                val addresses = network.inetAddresses
-                while (addresses.hasMoreElements()) {
-                    val address = addresses.nextElement()
-                    if (address is Inet4Address && !address.isLoopbackAddress) {
-                        val value = address.hostAddress ?: continue
-                        if (p2pInterface) candidates += value
+                if (!network.isUp || network.isLoopback || network.isVirtual) continue
+                for (entry in network.interfaceAddresses) {
+                    val address = entry.address as? Inet4Address ?: continue
+                    if (address.isLoopbackAddress || address.isAnyLocalAddress || address.isLinkLocalAddress) continue
+                    val localBytes = address.address
+                    val prefix = entry.networkPrefixLength.toInt().coerceIn(0, 32)
+                    val mask = if (prefix == 0) 0 else (-1 shl (32 - prefix))
+                    val localInt = java.nio.ByteBuffer.wrap(localBytes).int
+                    val peerInt = java.nio.ByteBuffer.wrap(peerBytes).int
+                    val sameSubnet = (localInt and mask) == (peerInt and mask)
+                    if (sameSubnet) {
+                        val p2pPreference = if (network.name.contains("p2p", ignoreCase = true)) 0 else 1
+                        candidates += Triple(p2pPreference, -prefix, address.hostAddress ?: continue)
                     }
                 }
             }
-            candidates.firstOrNull()
+            candidates.sortedWith(compareBy<Triple<Int, Int, String>> { it.first }.thenBy { it.second })
+                .firstOrNull()?.third
         }.getOrNull()
     }
 
