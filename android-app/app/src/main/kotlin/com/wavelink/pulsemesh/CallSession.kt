@@ -111,13 +111,13 @@ object CallSession {
     }
 
     @Synchronized
-    fun callPeer(host: String, fingerprint: String) {
-        val context = appContext ?: return
-        val current = ensure(context) ?: return
+    fun callPeer(host: String, fingerprint: String): Boolean {
+        val context = appContext ?: return false
+        val current = ensure(context) ?: return false
         val localIp = wifiDirectIpv4()
         if (localIp == null) {
             _state.update { it.copy(status = "No Wi-Fi Direct interface address is available for voice") }
-            return
+            return false
         }
         _state.update { it.copy(active = true) }
         ensureForeground(context)
@@ -132,6 +132,7 @@ object CallSession {
             sampleRateHz = 16_000,
             timeoutMs = 15_000L
         )
+        return true
     }
 
     /**
