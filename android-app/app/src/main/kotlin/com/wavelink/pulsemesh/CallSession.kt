@@ -288,7 +288,7 @@ object CallSession {
             udpPort = MeshProtocol.DEFAULT_VOICE_UDP_PORT,
             codecId = selectedCodecId,
             sampleRateHz = 16_000,
-            timeoutMs = 60_000L
+            timeoutMs = 120_000L
         )
         val setupLatencyMs = (SystemClock.elapsedRealtime() - callSetupStartedAt).coerceAtLeast(0L)
         if (started) {
