@@ -9,6 +9,7 @@ import com.wavelink.security.TrustedPeerRegistry
 import com.wavelink.voice.CallManager
 import com.wavelink.voice.CallState
 import com.wavelink.voice.IncomingCall
+import com.wavelink.voice.JitterBufferStats
 import com.wavelink.voice.UdpVoiceCallHandle
 import com.wavelink.voice.UdpVoiceEngine
 import com.wavelink.voice.LogarithmicCodec
@@ -35,7 +36,8 @@ object CallSession {
     data class UiState(
         val status: String = "Voice idle",
         val incoming: IncomingCall? = null,
-        val active: Boolean = false
+        val active: Boolean = false,
+        val callQuality: String = ""
     )
 
     private val _state = MutableStateFlow(UiState())
@@ -81,7 +83,13 @@ object CallSession {
                                 audioSession.close()
                                 onError(error)
                             },
-                            codec = codec
+                            codec = codec,
+                            onMetrics = { metrics ->
+                                _state.update { current ->
+                                    if (current.active) current.copy(callQuality = formatCallQuality(metrics))
+                                    else current
+                                }
+                            }
                         )
                         audioSession.bind(engine)
                     } catch (error: Exception) {
@@ -320,6 +328,13 @@ object CallSession {
         stopPeerExpiry()
         _discoveredPeers.value = emptyList()
         _state.value = UiState()
+    }
+
+    private fun formatCallQuality(metrics: JitterBufferStats): String {
+        val jitter = "%.1f".format(java.util.Locale.US, metrics.estimatedJitterMs)
+        return "Jitter $jitter ms • playout " + metrics.targetPlayoutDelayMs +
+            " ms • concealed " + metrics.concealedFrames +
+            " • dropped " + (metrics.lateOrDuplicateDrops + metrics.overflowDrops)
     }
 
     private const val PEER_STALE_AFTER_MS = 15_000L
