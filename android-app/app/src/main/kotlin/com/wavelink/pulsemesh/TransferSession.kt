@@ -186,8 +186,10 @@ object TransferSession {
                     sendSlots.withPermit {
                         updateFile(entry.id) { it.copy(status = "Connecting") }
                         val identity = AndroidPeerIdentityStore().getOrCreate()
+                        val transferStartedAt = System.nanoTime()
+                        var firstProgressLatencyMs: Long? = null
                         var lastBytes = 0L
-                        var lastAt = System.nanoTime()
+                        var lastAt = transferStartedAt
                         SecureChunkedFileTransfer(transferBudget = transferBudget).use { transfer ->
                             transfer.sendFileAuthenticated(
                                 host = host,
@@ -199,6 +201,9 @@ object TransferSession {
                                 cipher = cipher,
                                 onProgress = { sent, total ->
                                     val now = System.nanoTime()
+                                    if (firstProgressLatencyMs == null) {
+                                        firstProgressLatencyMs = ((now - transferStartedAt).coerceAtLeast(0L) / 1_000_000L)
+                                    }
                                     val elapsed = (now - lastAt).coerceAtLeast(1L) / 1_000_000_000.0
                                     val rate = ((sent - lastBytes).coerceAtLeast(0L) / elapsed).toLong()
                                     lastBytes = sent
@@ -213,12 +218,20 @@ object TransferSession {
                                     }
                                 }
                             )
+                            val completedAt = System.nanoTime()
+                            AdaptiveTransportRuntime.recordSuccess(
+                                transport = MeshTransport.LOCAL_WIFI,
+                                setupLatencyMs = firstProgressLatencyMs ?: AdaptiveTransportHealthMonitor.DEFAULT_STALE_AFTER_MS / 6L,
+                                bytes = file.length().coerceAtLeast(1L),
+                                durationMs = ((completedAt - transferStartedAt).coerceAtLeast(1L) / 1_000_000L).coerceAtLeast(1L)
+                            )
                         }
                         updateFile(entry.id) {
                             it.copy(sentBytes = it.totalBytes, status = "Completed", bytesPerSecond = 0L)
                         }
                     }
                 } catch (error: Exception) {
+                    AdaptiveTransportRuntime.recordFailure(MeshTransport.LOCAL_WIFI)
                     updateFile(entry.id) {
                         it.copy(
                             status = "Failed",
