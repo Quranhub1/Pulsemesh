@@ -253,6 +253,8 @@ class MainActivity : ComponentActivity() {
           wifiGroupOwnerAddress = wifiGroupOwnerAddress,
           isWifiGroupOwner = isWifiGroupOwner,
           callStatus = callUiState.status,
+          callActive = callUiState.active,
+          onEndCall = { CallSession.stop() },
           callQualityStatus = callUiState.callQuality,
           incomingCall = callUiState.incoming,
           transferStatus = buildString {
@@ -1913,8 +1915,14 @@ class MainActivity : ComponentActivity() {
 
   private fun acceptIncomingCall(incoming: IncomingCall) {
     if (!hasRecordAudio()) {
-      declineIncomingCall(incoming, "microphone permission denied")
-      status = "Microphone permission is required to accept calls"
+      // Keep the invitation pending while Android displays its runtime permission dialog.
+      // Accept only after the user grants microphone access.
+      pendingVoiceAction = {
+        if (hasRecordAudio()) CallSession.accept(incoming)
+        else status = "Microphone permission is required to accept calls"
+      }
+      status = "Allow microphone access to answer this secure call"
+      recordAudioPermission.launch(Manifest.permission.RECORD_AUDIO)
       return
     }
     CallSession.accept(incoming)
