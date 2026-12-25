@@ -53,7 +53,8 @@ class CallManagerTest {
             identityPrivateKey = calleeIdentity.private,
             identityPublicKey = calleeIdentity.public,
             trustedFingerprintForClient = { callerFingerprint },
-            createVoiceCall = { _, _, _, _, codecId, sampleRateHz, _ ->
+            createVoiceCall = { peerHost, _, _, _, codecId, sampleRateHz, _ ->
+                assertEquals("127.0.0.1", peerHost)
                 assertEquals(1, codecId)
                 assertEquals(16_000, sampleRateHz)
                 FakeVoiceHandle(calleeStarted, calleeStopped)
@@ -107,7 +108,7 @@ class CallManagerTest {
                     peerShortId = 200,
                     peerSignalPort = calleeSignalPort,
                     expectedFingerprint = calleeFingerprint,
-                    callerIp = "127.0.0.1",
+                    callerIp = "",
                     udpPort = 48111,
                     codecId = 1,
                     sampleRateHz = 16_000,
