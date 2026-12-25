@@ -539,67 +539,67 @@ class MainActivity : ComponentActivity() {
         }
       }
 
-      if (isWifiGroupOwner) {
-        Card(
-          modifier = Modifier.fillMaxWidth()
+      // Sending and receiving are independent capabilities. Wi-Fi Direct's
+      // group-owner role must never hide or disable either action.
+      Card(
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Column(
+          modifier = Modifier.padding(16.dp),
+          verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-          Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+          Text(
+            text = "Secure File Receiver",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface
+          )
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
           ) {
-            Text(
-              text = "Secure File Receiver",
-              style = MaterialTheme.typography.titleMedium,
-              color = MaterialTheme.colorScheme.onSurface
-            )
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Button(
+              onClick = if (receiverActive) onStopReceiver else onStartReceiver,
+              modifier = Modifier.weight(1f)
             ) {
-              Button(
-                onClick = if (receiverActive) onStopReceiver else onStartReceiver,
-                modifier = Modifier.weight(1f)
-              ) {
-                Text(if (receiverActive) "Stop Receiver" else "Start Receiver")
-              }
+              Text(if (receiverActive) "Stop Receiver" else "Start Receiver")
             }
-            Text(
-              text = if (receiverActive) "Receiver active — waiting for incoming transfers" else "Start the receiver on this device to accept files",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
           }
+          Text(
+            text = if (receiverActive) "Receiver active — this device can accept incoming transfers" else "Receiver stopped — start it to accept incoming transfers",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
         }
-      } else {
-        Card(
-          modifier = Modifier.fillMaxWidth()
+      }
+
+      Card(
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Column(
+          modifier = Modifier.padding(16.dp),
+          verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-          Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+          Text(
+            text = "Send File to Peer",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface
+          )
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
           ) {
-            Text(
-              text = "Send File to Peer",
-              style = MaterialTheme.typography.titleMedium,
-              color = MaterialTheme.colorScheme.onSurface
-            )
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Button(
+              onClick = onSendFiles,
+              modifier = Modifier.weight(1f)
             ) {
-              Button(
-                onClick = onSendFiles,
-                modifier = Modifier.weight(1f)
-              ) {
-                Text("Choose & Send File")
-              }
+              Text("Choose & Send File")
             }
-            Text(
-              text = "Select a trusted peer, then send a file securely over Wi-Fi Direct",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
           }
+          Text(
+            text = "Select a trusted connected peer to send files securely over Wi-Fi Direct",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
         }
       }
 
