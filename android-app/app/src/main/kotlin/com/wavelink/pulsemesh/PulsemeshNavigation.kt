@@ -162,7 +162,7 @@ private enum class PulsemeshPage(val title: String, val subtitle: String, val sy
 
 @Composable
 fun PulsemeshNavigation(
-    status: String, identityFingerprint: String, wifiStatus: String, wifiGroupOwnerAddress: String,
+    status: String, identityFingerprint: String, wifiStatus: String, networkStatus: String, wifiGroupOwnerAddress: String,
     isWifiGroupOwner: Boolean, callStatus: String, incomingCall: com.wavelink.voice.IncomingCall?,
     transferStatus: String, receivedCount: Int, receiverActive: Boolean,
     wifiPeers: List<android.net.wifi.p2p.WifiP2pDevice>, discoveredPeers: List<PulsemeshPeerUiItem>,
@@ -269,6 +269,7 @@ fun PulsemeshNavigation(
                         when (page) {
                             "devices" -> {
                                 Text(wifiStatus)
+                                Text(networkStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Button({ scanning = true; onDiscover() }, Modifier.fillMaxWidth()) { Text("Scan BLE + Nearby Connections") }
                                 Button({ scanning = true; onDiscoverWifi() }, Modifier.fillMaxWidth()) { Text("Discover Wi-Fi Direct peers") }
