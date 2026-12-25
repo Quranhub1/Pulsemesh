@@ -52,6 +52,9 @@ object CallSession {
     private var manager: CallManager? = null
     private var appContext: Context? = null
     private var incomingRingtone: OutgoingCallRingtone? = null
+    private var callHistoryStore: CallHistoryStore? = null
+    private val _callHistory = MutableStateFlow<List<CallHistoryEntry>>(emptyList())
+    val callHistory: StateFlow<List<CallHistoryEntry>> = _callHistory
     @Volatile private var activeAudioSession: CallAudioSession? = null
     private var peerDiscovery: CallPeerDiscovery? = null
     private var peerExpiryExecutor: ScheduledExecutorService? = null
@@ -64,6 +67,8 @@ object CallSession {
         val existing = manager
         if (existing != null) return existing
         val app = context.applicationContext
+        callHistoryStore = callHistoryStore ?: CallHistoryStore(app)
+        _callHistory.value = callHistoryStore?.all().orEmpty()
         return runCatching {
             if (incomingRingtone == null) incomingRingtone = OutgoingCallRingtone(app)
             val identity = AndroidPeerIdentityStore().getOrCreate()
@@ -130,12 +135,25 @@ object CallSession {
                 },
                 onState = { newState ->
                     when (newState) {
-                        CallState.Idle, is CallState.Ended -> {
+                        CallState.Idle -> {
                             incomingRingtone?.stop()
                             activeAudioSession = null
                         }
-                        is CallState.Connected -> incomingRingtone?.stop()
-                        is CallState.Ringing -> Unit
+                        is CallState.Ended -> {
+                            incomingRingtone?.stop()
+                            activeAudioSession = null
+                            callHistoryStore?.finish(newState.callId?.toString(), newState.reason)
+                            _callHistory.value = callHistoryStore?.all().orEmpty()
+                        }
+                        is CallState.Connected -> {
+                            incomingRingtone?.stop()
+                            callHistoryStore?.answered(newState.callId.toString())
+                            _callHistory.value = callHistoryStore?.all().orEmpty()
+                        }
+                        is CallState.Ringing -> {
+                            callHistoryStore?.begin(newState.callId.toString(), newState.peerHost, "Outgoing")
+                            _callHistory.value = callHistoryStore?.all().orEmpty()
+                        }
                     }
                     _state.update {
                         when (newState) {
@@ -151,6 +169,8 @@ object CallSession {
                     }
                 },
                 onIncoming = { incoming ->
+                    callHistoryStore?.begin(incoming.callId.toString(), incoming.senderIp, "Incoming")
+                    _callHistory.value = callHistoryStore?.all().orEmpty()
                     runCatching { incomingRingtone?.start() }
                     _state.update {
                         it.copy(
@@ -380,6 +400,10 @@ object CallSession {
                 )
             }
         }
+    }
+
+    fun refreshCallHistory() {
+        _callHistory.value = callHistoryStore?.all().orEmpty()
     }
 
     fun setSpeakerphone(enabled: Boolean) {
