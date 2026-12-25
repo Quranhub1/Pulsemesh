@@ -240,6 +240,7 @@ class MainActivity : ComponentActivity() {
     setContent {
       val callUiState by CallSession.state.collectAsState()
       val callPeers by CallSession.discoveredPeers.collectAsState()
+      val callHistory by CallSession.callHistory.collectAsState()
       val transferUi by TransferSession.state.collectAsState()
       val receiverActive by TransferSession.receiverActive.collectAsState()
       MaterialTheme(
@@ -273,6 +274,7 @@ class MainActivity : ComponentActivity() {
           onEndCall = { CallSession.stop(this@MainActivity) },
           callQualityStatus = callUiState.callQuality,
           incomingCall = callUiState.incoming,
+          callHistory = callHistory,
           transferStatus = buildString {
             append(transferUi.status)
             if (transferUi.received > 0) append(" • received ").append(transferUi.received)
