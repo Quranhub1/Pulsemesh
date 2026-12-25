@@ -144,3 +144,13 @@ engine failures increment the route failure penalty. This is not an RTT measurem
 packet concealment remain call-quality metrics shown separately in the call UI. A fresh voice
 route can be recommended by `AdaptiveTransportCoordinator`, but the current call socket is not
 automatically migrated. Reconnection still requires a new authenticated signaling/media session.
+
+
+### Adapter availability semantics
+
+Nearby Connections discovery/advertising is not reported as a usable route. The health monitor is
+updated only after a successful endpoint connection result; multiple connected endpoints are
+tracked so one disconnect does not incorrectly mark the entire Nearby transport unavailable.
+Wi-Fi Direct availability follows Android's formed-group state, with connection setup duration
+recorded on a successful group formation. Closing the lifecycle-bound UI controller does not by
+itself mean the underlying P2P group has disconnected.
