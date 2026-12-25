@@ -6,6 +6,14 @@
 
 Use this for small secrets and metadata, not large media files. For large files, use streaming authenticated encryption or encrypt independently authenticated chunks.
 
+## First-contact device pairing
+
+Nearby network discovery advertises a display name, the call-signaling port, the pairing port, and the SHA-256 fingerprint of the Android Keystore public identity. BLE advertisements carry a short display name for the nearby-device list; legacy seven-byte BLE records remain readable.
+
+Selecting Add device opens a signed first-contact request over the local network. The requester signs a fresh 256-bit nonce together with its device name and identity fingerprint. The receiving device verifies that signature and displays the name and fingerprint to the user. It stores the identity only after explicit confirmation. The response is also signed and binds the approval decision, both identities, the requester nonce, and the responder's display name. The requester verifies the responder's key against the fingerprint seen during discovery before storing it.
+
+The pairing listener uses TCP port 8991. Discovery beacons are unauthenticated hints only; they never establish trust. Both peers validate signed messages and require user approval before adding a new trusted identity. Device names are display metadata, not identity credentials. Changing a device name does not change its key or fingerprint.
+
 ## Pairing sessions
 
 `PairingSessionManager` issues six-digit, short-lived, one-time pairing codes and exchanges them for random 256-bit bearer tokens. It stores only SHA-256 digests of session tokens and supports expiry and revocation.
