@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -180,12 +181,18 @@ object TransferSession {
             )
         }
 
+        // Resolve the device identity once per batch, off the UI thread. Every file in
+        // this batch targets the same peer and uses the same long-lived device identity.
+        val identityDeferred = scope.async(Dispatchers.IO) {
+            AndroidPeerIdentityStore().getOrCreate()
+        }
         val jobs = entries.zip(validFiles).map { (entry, file) ->
             entry.id to scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
                 try {
                     sendSlots.withPermit {
+                        updateFile(entry.id) { it.copy(status = "Preparing secure connection") }
+                        val identity = identityDeferred.await()
                         updateFile(entry.id) { it.copy(status = "Connecting") }
-                        val identity = AndroidPeerIdentityStore().getOrCreate()
                         val transferStartedAt = System.nanoTime()
                         var firstProgressLatencyMs: Long? = null
                         var lastBytes = 0L
