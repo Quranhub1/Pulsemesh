@@ -7,9 +7,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
-import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
-import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import android.net.wifi.p2p.WifiP2pDevice
 import android.net.wifi.p2p.WifiP2pInfo
 import android.net.wifi.p2p.WifiP2pGroup
@@ -142,6 +139,20 @@ class MainActivity : ComponentActivity() {
 
   private val permissionRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
     if (grants.values.all { it }) startBleScan() else status = "Bluetooth permissions were not granted"
+  }
+
+  private val qrScannerLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+    if (result.resultCode == RESULT_OK) {
+      handleScannedQr(result.data?.getStringExtra(QrScannerActivity.EXTRA_QR_VALUE).orEmpty())
+    } else {
+      wifiStatus = result.data?.getStringExtra(QrScannerActivity.EXTRA_ERROR)
+        ?: "QR scanning cancelled"
+    }
+  }
+
+  private val cameraPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    if (granted) qrScannerLauncher.launch(Intent(this, QrScannerActivity::class.java))
+    else wifiStatus = "Camera permission is required to scan QR codes"
   }
   private val wifiPermissionRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
     val action = pendingWifiPermissionAction
@@ -1138,42 +1149,58 @@ class MainActivity : ComponentActivity() {
   }
 
   private fun scanPortalQr() {
-    wifiStatus = "Opening camera scanner…"
-    val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
-    GmsBarcodeScanning.getClient(this, options).startScan()
-      .addOnSuccessListener { barcode ->
-        val value = barcode.rawValue?.trim().orEmpty()
-        val pairing = runCatching { JSONObject(value) }.getOrNull()
-        if (pairing?.optString("type") == "pulsemesh-wifi-pair" && pairing.optInt("version") == 1) {
-          val ssid = pairing.optString("ssid")
-          val passphrase = pairing.optString("passphrase")
-          val url = pairing.optString("url")
-          val uri = runCatching { Uri.parse(url) }.getOrNull()
-          if (uri == null || uri.scheme != "http" || uri.host.isNullOrBlank() || ssid.isBlank() || passphrase.length !in 8..63) {
-            status = "Pulsemesh Wi-Fi pairing QR is invalid"
-          } else {
-            pendingPortalUrl = url
-            wifiConnectionPending = true
-            wifiStatus = "QR scanned. Preparing Wi-Fi Direct connection…"
-            requestWifiDirectPermissions(discover = false) {
-              wifiDirectController?.connectWithCredentials(ssid, passphrase)
-                ?: run {
-                  pendingPortalUrl = ""
-                  wifiConnectionPending = false
-                  wifiStatus = "Wi-Fi Direct controller could not start"
-                }
-            }
+    wifiStatus = "Opening on-device QR scanner…"
+    if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+      qrScannerLauncher.launch(Intent(this, QrScannerActivity::class.java))
+    } else {
+      cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+    }
+  }
+
+  private fun handleScannedQr(rawValue: String) {
+    val value = rawValue.trim()
+    if (value.isBlank()) {
+      wifiStatus = "The scanned QR code is empty"
+      return
+    }
+    val pairing = runCatching { JSONObject(value) }.getOrNull()
+    if (pairing?.optString("type") == "pulsemesh-wifi-pair" && pairing.optInt("version") == 1) {
+      val ssid = pairing.optString("ssid")
+      val passphrase = pairing.optString("passphrase")
+      val url = pairing.optString("url")
+      val uri = runCatching { Uri.parse(url) }.getOrNull()
+      if (uri == null || uri.scheme != "http" || uri.host.isNullOrBlank() ||
+        ssid.isBlank() || passphrase.length !in 8..63) {
+        wifiStatus = "Pulsemesh Wi-Fi pairing QR is invalid"
+      } else {
+        pendingPortalUrl = url
+        wifiConnectionPending = true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+          wifiStatus = "QR scanned. Preparing Wi-Fi Direct connection…"
+          requestWifiDirectPermissions(discover = false) {
+            wifiDirectController?.connectWithCredentials(ssid, passphrase)
+              ?: run {
+                pendingPortalUrl = ""
+                wifiConnectionPending = false
+                wifiStatus = "Wi-Fi Direct controller could not start"
+              }
           }
         } else {
-          val uri = runCatching { Uri.parse(value) }.getOrNull()
-          if (uri != null && (uri.scheme == "http" || uri.scheme == "https") && !uri.host.isNullOrBlank()) {
-            runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
-              .onFailure { status = "No browser is available to open the portal link" }
-          } else status = "QR code is not a valid Pulsemesh pairing code or portal URL"
+          wifiStatus = "QR scanned. This Android version requires selecting the host from Wi-Fi Direct discovery."
+          requestWifiDirectPermissions(discover = true) {
+            wifiDirectController?.discoverPeers()
+          }
         }
       }
-      .addOnCanceledListener { wifiStatus = "QR scanning cancelled" }
-      .addOnFailureListener { error -> wifiStatus = "Could not open camera scanner: " + (error.message ?: "Google code scanner unavailable") }
+    } else {
+      val uri = runCatching { Uri.parse(value) }.getOrNull()
+      if (uri != null && (uri.scheme == "http" || uri.scheme == "https") && !uri.host.isNullOrBlank()) {
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+          .onFailure { status = "No browser is available to open the portal link" }
+      } else {
+        wifiStatus = "QR code is not a valid Pulsemesh pairing code or portal URL"
+      }
+    }
   }
 
   private fun publishWifiPairingQr(group: WifiP2pGroup?) {
