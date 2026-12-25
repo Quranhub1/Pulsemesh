@@ -140,8 +140,11 @@ class MainActivity : ComponentActivity() {
   private val wifiPermissionRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
     if (grants.values.all { it }) startWifiDirect() else wifiStatus = "Nearby Wi-Fi permission was not granted"
   }
+  private var pendingSendAfterPick = false
   private val filePicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-    if (uris.isNotEmpty()) copySelectedFiles(uris)
+    val shouldSend = pendingSendAfterPick
+    pendingSendAfterPick = false
+    if (uris.isNotEmpty()) copySelectedFiles(uris, sendAfterImport = shouldSend)
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -1240,7 +1243,7 @@ class MainActivity : ComponentActivity() {
 
   private fun localPeerShortId(): Int = computeLocalPeerShortId(this)
 
-  private fun copySelectedFiles(uris: List<Uri>) {
+  private fun copySelectedFiles(uris: List<Uri>, sendAfterImport: Boolean = false) {
     lifecycleScope.launch {
       val result = withContext(Dispatchers.IO) {
         var copied = 0
@@ -1289,6 +1292,10 @@ class MainActivity : ComponentActivity() {
         "Added ${result.first} file(s); ${result.second.size} could not be copied"
       }
       refreshAdvertisement()
+      if (sendAfterImport && result.first > 0) {
+        val imported = sharedDirectory.listFiles()?.maxByOrNull { it.lastModified() }
+        if (imported != null) sendSharedFile(imported)
+      }
     }
   }
 
@@ -1460,15 +1467,11 @@ class MainActivity : ComponentActivity() {
     val host = wifiGroupOwnerAddress
     val fingerprint = trustedPeerFingerprint
     if (host.isBlank() || isWifiGroupOwner || fingerprint.isBlank()) {
-      status = "Connect as a client and select a trusted peer first"
+      status = "Connect to the peer over Wi-Fi Direct and select its verified fingerprint first"
       return
     }
-    val file = sharedDirectory.listFiles()?.maxByOrNull { it.lastModified() }
-    if (file == null) {
-      status = "No shared files to send"
-      return
-    }
-    sendSharedFile(file)
+    pendingSendAfterPick = true
+    filePicker.launch(arrayOf("*/*"))
   }
 
   override fun onStop() {
