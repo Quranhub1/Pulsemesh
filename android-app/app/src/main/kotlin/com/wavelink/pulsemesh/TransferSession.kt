@@ -68,25 +68,32 @@ object TransferSession {
             _state.update { it.copy(status = "Secure identity unavailable; cannot start receiver") }
             return
         }
-        val started = SecureChunkedFileTransfer(transferBudget = transferBudget)
-        started.startAuthenticatedReceiverForFingerprints(
-            port = PORT,
-            outputDir = outputDir,
-            identityPrivateKey = identity.private,
-            identityPublicKey = identity.public,
-            trustedFingerprintsForClient = { _ -> trustedFingerprintsProvider() },
-            onFileComplete = { file ->
-                _state.update { it.copy(status = "Received and verified: ${file.name}", received = it.received + 1) }
-            },
-            onError = { error ->
-                _state.update { it.copy(status = "Secure receive rejected: ${error.message ?: "transfer error"}") }
-            },
-            cipher = cipher
-        )
-        receiver = started
-        receiverActive.value = true
-        _state.update { it.copy(active = true, status = "Authenticated file receiver listening on port $PORT") }
-        ensureForeground(app)
+        runCatching {
+            val started = SecureChunkedFileTransfer(transferBudget = transferBudget)
+            started.startAuthenticatedReceiverForFingerprints(
+                port = PORT,
+                outputDir = outputDir,
+                identityPrivateKey = identity.private,
+                identityPublicKey = identity.public,
+                trustedFingerprintsForClient = { _ -> trustedFingerprintsProvider() },
+                onFileComplete = { file ->
+                    _state.update { it.copy(status = "Received and verified: ${file.name}", received = it.received + 1) }
+                },
+                onError = { error ->
+                    _state.update { it.copy(status = "Secure receive rejected: ${error.message ?: "transfer error"}") }
+                },
+                cipher = cipher
+            )
+            receiver = started
+            receiverActive.value = true
+            _state.update { it.copy(active = true, status = "Authenticated file receiver listening on port $PORT") }
+            ensureForeground(app)
+        }.onFailure { error ->
+            receiver?.close()
+            receiver = null
+            receiverActive.value = false
+            _state.update { it.copy(active = sendActive, status = "Could not start secure receiver: ${error.message ?: error.javaClass.simpleName}") }
+        }
     }
 
     fun stopReceiver(context: Context) {
@@ -113,8 +120,17 @@ object TransferSession {
             _state.update { it.copy(status = "Another secure transfer is already running") }
             return
         }
+        if (!file.isFile || !file.canRead()) {
+            _state.update { it.copy(status = "Selected file is missing or cannot be read: ${file.name}") }
+            return
+        }
+        try {
+            ensureForeground(app)
+        } catch (error: Exception) {
+            _state.update { it.copy(status = "Android could not start the transfer service: ${error.message ?: error.javaClass.simpleName}") }
+            return
+        }
         _state.update { it.copy(active = true, status = "Authenticating peer and sending ${file.name}") }
-        ensureForeground(app)
         sendJob = scope.launch {
             val result = runCatching {
                 val identity = AndroidPeerIdentityStore().getOrCreate()
@@ -134,9 +150,9 @@ object TransferSession {
                 current.copy(
                     status = result.fold(
                         { "Secure transfer sent and acknowledged: ${file.name}" },
-                        { "Secure transfer failed: ${it.message ?: "network error"}" }
+                        { "Secure transfer failed: ${it.message ?: it.javaClass.simpleName}" }
                     ),
-                    active = false
+                    active = receiverActive.value
                 )
             }
         }
