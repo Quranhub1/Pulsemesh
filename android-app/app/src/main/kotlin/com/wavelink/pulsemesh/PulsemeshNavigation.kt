@@ -164,6 +164,7 @@ private enum class PulsemeshPage(val title: String, val subtitle: String, val sy
 fun PulsemeshNavigation(
     status: String, identityFingerprint: String, deviceName: String,
     pendingPairingRequest: IncomingPairingRequest?, pairingStatus: String,
+    onStartShakePairing: () -> Unit, shakePairingArmed: Boolean, shakePairingStatus: String,
     wifiStatus: String, wifiGroupOwnerAddress: String,
     isWifiGroupOwner: Boolean, callStatus: String, callQualityStatus: String, incomingCall: com.wavelink.voice.IncomingCall?,
     transferStatus: String, transferItems: List<TransferSession.FileProgress>, receivedCount: Int, receiverActive: Boolean,
@@ -396,6 +397,18 @@ fun PulsemeshNavigation(
                             "trusted" -> {
                                 Text("Nearby devices", style = MaterialTheme.typography.titleMedium)
                                 Text("Select Add device to send a signed request. The other device must confirm before either side saves the identity.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF123B35))) {
+                                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text("Shake to pair", fontWeight = FontWeight.Bold, color = Color(0xFF65E7D2))
+                                        Text("Both phones must tap Arm shake pairing within the same 20-second window, then shake. Each phone must still confirm the other device before trust is saved.",
+                                            style = MaterialTheme.typography.bodySmall)
+                                        Button(onStartShakePairing, Modifier.fillMaxWidth()) {
+                                            Text(if (shakePairingArmed) "Re-arm shake pairing" else "Arm shake pairing")
+                                        }
+                                        Text(shakePairingStatus, style = MaterialTheme.typography.bodySmall,
+                                            color = if (shakePairingArmed) Color(0xFF65E7D2) else MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
                                 Text(pairingStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                                 val pairablePeers = callPeers.filterNot { peer -> trustedPeers.any { it.first.equals(peer.fingerprint, true) } }
                                 if (pairablePeers.isEmpty()) Text("No untrusted network-discovered devices. Scan nearby devices first.")

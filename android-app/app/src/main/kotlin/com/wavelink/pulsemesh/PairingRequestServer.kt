@@ -25,7 +25,8 @@ import java.util.concurrent.ConcurrentHashMap
 data class IncomingPairingRequest(
     val deviceName: String,
     val fingerprint: String,
-    val host: String
+    val host: String,
+    val pairingMode: String = "manual"
 )
 
 /**
@@ -84,6 +85,8 @@ class PairingRequestServer(
             val request = JSONObject(reader.readLineBounded())
             require(request.optInt("version") == VERSION) { "Unsupported pairing protocol" }
             val requesterName = cleanName(request.getString("name"))
+            val pairingMode = request.optString("mode", "manual")
+            require(pairingMode == "manual" || pairingMode == "shake") { "Unsupported pairing mode" }
             val publicBytes = Base64.getUrlDecoder().decode(request.getString("publicKey"))
             require(publicBytes.size in 1..4096) { "Invalid requester identity key size" }
             val requesterKey = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(publicBytes))
@@ -99,14 +102,14 @@ class PairingRequestServer(
             require(seenNonces.putIfAbsent(nonceId, now) == null) { "Pairing request was already used" }
             val requestSignature = Base64.getUrlDecoder().decode(request.getString("signature"))
             require(requestSignature.size in 1..1024) { "Invalid pairing request signature size" }
-            require(verify(requesterKey, requestPayload(requesterFingerprint, requesterName, nonce), requestSignature)) {
+            require(verify(requesterKey, requestPayload(requesterFingerprint, requesterName, nonce, pairingMode), requestSignature)) {
                 "Invalid pairing request signature"
             }
 
             val latch = CountDownLatch(1)
             var approved = false
             val incoming = IncomingPairingRequest(
-                requesterName, requesterFingerprint, connection.inetAddress.hostAddress.orEmpty()
+                requesterName, requesterFingerprint, connection.inetAddress.hostAddress.orEmpty(), pairingMode
             )
             onRequest(incoming) { accepted ->
                 approved = accepted
@@ -153,13 +156,15 @@ class PairingRequestServer(
             localName: String,
             identity: KeyPair,
             expectedFingerprint: String,
-            pairingPort: Int = PORT
+            pairingPort: Int = PORT,
+            pairingMode: String = "manual"
         ): String {
+            require(pairingMode == "manual" || pairingMode == "shake") { "Unsupported pairing mode" }
             val nonce = ByteArray(NONCE_BYTES).also(java.security.SecureRandom()::nextBytes)
             val publicBytes = identity.public.encoded
             val localFingerprint = fingerprint(publicBytes)
             val safeName = cleanName(localName)
-            val signature = sign(identity, requestPayload(localFingerprint, safeName, nonce))
+            val signature = sign(identity, requestPayload(localFingerprint, safeName, nonce, pairingMode))
             Socket().use { socket ->
                 socket.connect(java.net.InetSocketAddress(host, pairingPort), 5000)
                 socket.soTimeout = REQUEST_TIMEOUT_MS
@@ -168,6 +173,7 @@ class PairingRequestServer(
                 writer.println(JSONObject()
                     .put("version", VERSION)
                     .put("name", safeName)
+                    .put("mode", pairingMode)
                     .put("publicKey", Base64.getUrlEncoder().withoutPadding().encodeToString(publicBytes))
                     .put("fingerprint", localFingerprint)
                     .put("nonce", Base64.getUrlEncoder().withoutPadding().encodeToString(nonce))
@@ -197,8 +203,14 @@ class PairingRequestServer(
             }
         }
 
-        private fun requestPayload(fingerprint: String, name: String, nonce: ByteArray): ByteArray =
+        private fun requestPayload(
+            fingerprint: String, name: String, nonce: ByteArray, mode: String = "manual"
+        ): ByteArray = if (mode == "manual") {
+            // Preserve the v1 manual-pairing signature for older installations.
             "$DOMAIN|REQUEST|$fingerprint|$name|".toByteArray(Charsets.UTF_8) + nonce
+        } else {
+            "$DOMAIN|REQUEST|$fingerprint|$name|$mode|".toByteArray(Charsets.UTF_8) + nonce
+        }
 
         private fun responsePayload(
             approved: Boolean, requesterFingerprint: String, nonce: ByteArray,
