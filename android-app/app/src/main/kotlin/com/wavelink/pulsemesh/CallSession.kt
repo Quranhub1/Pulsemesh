@@ -121,7 +121,7 @@ object CallSession {
         }
         _state.update { it.copy(active = true) }
         ensureForeground(context)
-        current.callPeer(
+        val started = current.callPeer(
             peerHost = host,
             peerShortId = host.hashCode(),
             peerSignalPort = MeshProtocol.DEFAULT_CONTROL_TCP_PORT,
@@ -132,7 +132,7 @@ object CallSession {
             sampleRateHz = 16_000,
             timeoutMs = 15_000L
         )
-        return true
+        return started
     }
 
     /**
