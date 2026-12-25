@@ -137,12 +137,14 @@ class WifiDirectController(
         operationInFlight = true
         mgr.discoverPeers(ch, object : WifiP2pManager.ActionListener {
             override fun onSuccess() {
+                if (!isCurrentChannel(ch)) return
                 operationInFlight = false
                 onStatus("Searching for nearby Wi-Fi Direct devices…")
                 requestPeers()
                 handler.postDelayed({ if (isCurrentChannel(ch)) requestPeers() }, 2_000L)
             }
             override fun onFailure(reason: Int) {
+                if (!isCurrentChannel(ch)) return
                 operationInFlight = false
                 if (reason == WifiP2pManager.BUSY && attempt < MAX_BUSY_RETRIES) {
                     val wait = RETRY_BASE_DELAY_MS * (attempt + 1)
@@ -173,6 +175,7 @@ class WifiDirectController(
         operationInFlight = true
         mgr.createGroup(ch, object : WifiP2pManager.ActionListener {
             override fun onSuccess() {
+                if (!isCurrentChannel(ch)) return
                 operationInFlight = false
                 onStatus("Creating Wi-Fi Direct group…")
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
@@ -183,6 +186,7 @@ class WifiDirectController(
                 }
             }
             override fun onFailure(reason: Int) {
+                if (!isCurrentChannel(ch)) return
                 operationInFlight = false
                 onStatus("Could not create Wi-Fi Direct group (code $reason). Disconnect any existing group and retry.")
             }
@@ -244,12 +248,14 @@ class WifiDirectController(
         operationInFlight = true
         mgr.connect(ch, config, object : WifiP2pManager.ActionListener {
             override fun onSuccess() {
+                if (!isCurrentChannel(ch)) return
                 operationInFlight = false
                 connectionPending = true
                 onStatus("Connection negotiation started. Waiting for both devices to join the Wi-Fi Direct group…")
                 pollConnectionInfo(mgr, ch, 0)
             }
             override fun onFailure(reason: Int) {
+                if (!isCurrentChannel(ch)) return
                 operationInFlight = false
                 connectionPending = false
                 if (reason == WifiP2pManager.BUSY && attempt < MAX_BUSY_RETRIES) {
