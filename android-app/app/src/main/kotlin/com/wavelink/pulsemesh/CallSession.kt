@@ -36,6 +36,9 @@ object CallSession {
 
     private var manager: CallManager? = null
     private var appContext: Context? = null
+    private var peerDiscovery: CallPeerDiscovery? = null
+    private val _discoveredPeers = MutableStateFlow<List<DiscoveredCallPeer>>(emptyList())
+    val discoveredPeers: StateFlow<List<DiscoveredCallPeer>> = _discoveredPeers
 
     @Synchronized
     fun ensure(context: Context): CallManager? {
@@ -96,6 +99,11 @@ object CallSession {
                 }
             )
             created.start()
+            val localFingerprint = com.wavelink.security.AuthenticatedPeerHandshake.fingerprint(identity.public)
+            peerDiscovery?.close()
+            peerDiscovery = CallPeerDiscovery(signalPort = MeshProtocol.DEFAULT_CONTROL_TCP_PORT, onPeer = { peer ->
+                _discoveredPeers.update { old -> (old.filterNot { it.fingerprint == peer.fingerprint } + peer).sortedBy { it.label } }
+            }).also { it.start(localFingerprint) }
             manager = created
             created
         }.onFailure { error ->
@@ -112,21 +120,21 @@ object CallSession {
     }
 
     @Synchronized
-    fun callPeer(host: String, fingerprint: String) {
+    fun callPeer(host: String, fingerprint: String): Boolean {
         val context = appContext
         if (context == null) {
             _state.update { it.copy(status = "Voice call unavailable: Pulsemesh voice manager is not initialized", active = false) }
-            return
+            return false
         }
         if (host.isBlank() || fingerprint.isBlank()) {
             _state.update { it.copy(status = "Voice call unavailable: select a connected, trusted peer", active = false) }
-            return
+            return false
         }
-        val current = ensure(context) ?: return
+        val current = ensure(context) ?: return false
         val localIp = wifiDirectIpv4()
         if (localIp == null) {
             _state.update { it.copy(status = "No Wi-Fi Direct interface address is available for voice", active = false) }
-            return
+            return false
         }
         _state.update { it.copy(status = "Calling " + host + " • establishing authenticated voice connection…", active = true, incoming = null) }
         try {
@@ -135,7 +143,7 @@ object CallSession {
             _state.update {
                 it.copy(status = "Could not start the voice foreground service: " + (error.message ?: error.javaClass.simpleName), active = false)
             }
-            return
+            return false
         }
         val started = current.callPeer(
             peerHost = host,
@@ -151,6 +159,7 @@ object CallSession {
         if (!started) {
             _state.update { it.copy(status = "Voice call could not start. Check the selected peer and active call state.", active = false) }
         }
+        return started
     }
 
     /**
@@ -206,6 +215,9 @@ object CallSession {
         if (_state.value.active || _state.value.incoming != null) return
         manager?.let { runCatching { it.close() } }
         manager = null
+        peerDiscovery?.close()
+        peerDiscovery = null
+        _discoveredPeers.value = emptyList()
         app.stopService(Intent(app, CallService::class.java))
         _state.value = UiState()
     }
@@ -220,6 +232,9 @@ object CallSession {
 
     internal fun onManagerClosed() {
         manager = null
+        peerDiscovery?.close()
+        peerDiscovery = null
+        _discoveredPeers.value = emptyList()
         _state.value = UiState()
     }
 }
