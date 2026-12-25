@@ -96,6 +96,7 @@ class MainActivity : ComponentActivity() {
   private var trustedFingerprintInput by mutableStateOf("")
   private var trustedPeerLabelInput by mutableStateOf("")
   private var trustedPeerFingerprint by mutableStateOf("")
+  private var selectedCallPeerFingerprint by mutableStateOf("")
   private var isWifiGroupOwner by mutableStateOf(false)
   private var selectedCallPeerAddress by mutableStateOf("")
   private var selectedCallPeerName by mutableStateOf("")
@@ -193,6 +194,7 @@ class MainActivity : ComponentActivity() {
     if (CallSession.ensure(this) == null) status = "Voice manager unavailable: secure identity/keystore error"
     setContent {
       val callUiState by CallSession.state.collectAsState()
+      val callPeers by CallSession.discoveredPeers.collectAsState()
       val transferUi by TransferSession.state.collectAsState()
       val receiverActive by TransferSession.receiverActive.collectAsState()
       MaterialTheme(
@@ -220,6 +222,9 @@ class MainActivity : ComponentActivity() {
           receivedCount = transferUi.received,
           receiverActive = receiverActive,
           wifiPeers = wifiPeers.toList(),
+          callPeers = callPeers,
+          selectedCallPeerFingerprint = selectedCallPeerFingerprint,
+          onSelectCallPeer = { selectedCallPeerFingerprint = it },
           selectedCallPeerAddress = selectedCallPeerAddress,
           selectedCallPeerName = selectedCallPeerName,
           discoveredPeers = discovered.map { peer ->
@@ -289,7 +294,7 @@ class MainActivity : ComponentActivity() {
               requestWifiDirectPermissions(discover = false) { wifiDirectController?.connect(device) }
             }
           },
-          onCall = { startVoiceCallToGroupOwner() },
+          onCall = { startVoiceCallToSelectedPeer() },
           onAcceptCall = { acceptIncomingCall(it) },
           onDeclineCall = { declineIncomingCall(it) }
         )
