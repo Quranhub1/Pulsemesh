@@ -223,7 +223,7 @@ class MainActivity : ComponentActivity() {
           portalRunning = portalRunning,
           portalAddress = portalAddress,
           wifiPairingQr = wifiPairingQr,
-          onHostWifiDirect = { requestWifiDirectPermissions { wifiDirectController?.createGroup() } },
+          onHostWifiDirect = { requestWifiDirectPermissions(discover = false) { wifiDirectController?.createGroup() } },
           onScanPortal = { scanPortalQr() },
           messageKeyInput = messageKeyInput,
           messageInput = messageInput,
@@ -1035,14 +1035,14 @@ class MainActivity : ComponentActivity() {
 
   // ===== Existing methods (unchanged) =====
 
-  private fun requestWifiDirectPermissions(afterReady: (() -> Unit)? = null) {
+  private fun requestWifiDirectPermissions(discover: Boolean = true, afterReady: (() -> Unit)? = null) {
     val required = if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES) else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
     val missing = required.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-    if (missing.isEmpty()) { startWifiDirect(); afterReady?.invoke() }
-    else { pendingWifiPermissionAction = afterReady; wifiPermissionRequest.launch(missing.toTypedArray()) }
+    if (missing.isEmpty()) { startWifiDirect(discover); afterReady?.invoke() }
+    else { pendingWifiPermissionAction = { startWifiDirect(discover); afterReady?.invoke() }; wifiPermissionRequest.launch(missing.toTypedArray()) }
   }
 
-  private fun startWifiDirect() {
+  private fun startWifiDirect(discover: Boolean = true) {
     if (wifiDirectController == null) {
       wifiDirectController = WifiDirectController(
         this,
@@ -1058,7 +1058,7 @@ class MainActivity : ComponentActivity() {
         onStatus = { message -> runOnUiThread { wifiStatus = message } }
       )
     }
-    runCatching { wifiDirectController?.start(); wifiDirectController?.discoverPeers() }
+    runCatching { wifiDirectController?.start(); if (discover) wifiDirectController?.discoverPeers() }
       .onFailure { wifiStatus = it.message ?: "Could not start Wi-Fi Direct" }
   }
 
@@ -1125,7 +1125,7 @@ class MainActivity : ComponentActivity() {
             status = "Pulsemesh Wi-Fi pairing QR is invalid"
           } else {
             pendingPortalUrl = url
-            requestWifiDirectPermissions { wifiDirectController?.connectWithCredentials(ssid, passphrase) }
+            requestWifiDirectPermissions(discover = false) { wifiDirectController?.connectWithCredentials(ssid, passphrase) }
             wifiStatus = "Joining the host's Wi-Fi Direct group…"
           }
         } else {
