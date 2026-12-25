@@ -91,6 +91,7 @@ class MainActivity : ComponentActivity() {
   private var wifiDirectController: WifiDirectController? = null
   private var wifiStatus by mutableStateOf("Wi-Fi Direct not started")
   private var wifiGroupOwnerAddress by mutableStateOf("")
+  private var wifiConnectionPending by mutableStateOf(false)
   private var wifiPairingQr by mutableStateOf("")
   private var pendingPortalUrl = ""
   private var pendingWifiPermissionAction: (() -> Unit)? = null
@@ -234,7 +235,11 @@ class MainActivity : ComponentActivity() {
           messageInput = messageInput,
           onDiscover = { requestScanPermissions() },
           onDiscoverWifi = { requestWifiDirectPermissions() },
-          onConnectWifi = { device -> wifiDirectController?.connect(device) },
+          onConnectWifi = { device ->
+            wifiConnectionPending = true
+            wifiStatus = "Connecting to ${device.deviceName.ifBlank { device.deviceAddress }}…"
+            wifiDirectController?.connect(device)
+          },
           onTrustLabelChange = { trustedPeerLabelInput = it },
           onTrustFingerprintChange = { trustedFingerprintInput = it.trim() },
           onTrust = { trustEnteredPeer() },
@@ -1059,17 +1064,25 @@ class MainActivity : ComponentActivity() {
         onConnectionChanged = { info: WifiP2pInfo -> runOnUiThread {
           wifiGroupOwnerAddress = if (info.groupFormed) info.groupOwnerAddress?.hostAddress.orEmpty() else ""
           isWifiGroupOwner = info.groupFormed && info.isGroupOwner
+          if (info.groupFormed) wifiConnectionPending = false
           wifiStatus = when {
             info.groupFormed && info.isGroupOwner -> "Connected • this device is the Wi-Fi Direct host"
             info.groupFormed -> "Connected • group owner $wifiGroupOwnerAddress"
-            pendingPortalUrl.isNotBlank() -> "Connecting to the scanned Pulsemesh host…"
+            wifiConnectionPending || pendingPortalUrl.isNotBlank() -> "Connecting to the Pulsemesh Wi-Fi Direct group…"
             else -> "Wi-Fi Direct not connected"
           }
           if (info.groupFormed && pendingPortalUrl.isNotBlank()) openPendingPortal()
           if (!info.groupFormed && pendingPortalUrl.isBlank()) wifiPairingQr = ""
         } },
         onGroupInfo = { group: WifiP2pGroup? -> runOnUiThread { publishWifiPairingQr(group) } },
-        onStatus = { message -> runOnUiThread { wifiStatus = message } }
+        onStatus = { message -> runOnUiThread {
+          if (message.contains("failed", ignoreCase = true) ||
+              message.contains("timed out", ignoreCase = true) ||
+              message.contains("remains busy", ignoreCase = true)) {
+            wifiConnectionPending = false
+          }
+          wifiStatus = message
+        } }
       )
     }
     runCatching { wifiDirectController?.start(); if (discover) wifiDirectController?.discoverPeers() }
@@ -1140,10 +1153,15 @@ class MainActivity : ComponentActivity() {
             status = "Pulsemesh Wi-Fi pairing QR is invalid"
           } else {
             pendingPortalUrl = url
+            wifiConnectionPending = true
             wifiStatus = "QR scanned. Preparing Wi-Fi Direct connection…"
             requestWifiDirectPermissions(discover = false) {
               wifiDirectController?.connectWithCredentials(ssid, passphrase)
-                ?: run { pendingPortalUrl = ""; wifiStatus = "Wi-Fi Direct controller could not start" }
+                ?: run {
+                  pendingPortalUrl = ""
+                  wifiConnectionPending = false
+                  wifiStatus = "Wi-Fi Direct controller could not start"
+                }
             }
           }
         } else {
