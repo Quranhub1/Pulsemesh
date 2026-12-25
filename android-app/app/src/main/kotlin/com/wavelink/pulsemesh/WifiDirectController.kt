@@ -78,12 +78,7 @@ class WifiDirectController(
             onStatus("Wi-Fi Direct is busy; waiting for the current operation")
             return
         }
-        val elapsed = System.currentTimeMillis() - discoveryAcceptedAt
-        if (discoveryAcceptedAt > 0L && elapsed < DISCOVERY_COOLDOWN_MS) {
-            onStatus("Wi-Fi Direct discovery is already active; refreshing nearby devices")
-            requestPeers()
-            return
-        }
+        // A second tap must restart discovery instead of returning cached peers for 15 seconds.
         runDiscovery(mgr, ch, 0)
     }
 
@@ -96,6 +91,8 @@ class WifiDirectController(
                 operationInFlight = false
                 discoveryAcceptedAt = System.currentTimeMillis()
                 onStatus("Searching for nearby Wi-Fi Direct devices…")
+                requestPeers()
+                handler.postDelayed({ if (!closed) requestPeers() }, 2_000L)
                 discoveryReset?.let(handler::removeCallbacks)
                 discoveryReset = Runnable {
                     discoveryAcceptedAt = 0L
