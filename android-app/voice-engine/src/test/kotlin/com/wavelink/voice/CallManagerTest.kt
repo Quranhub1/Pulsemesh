@@ -217,6 +217,90 @@ class CallManagerTest {
         }
     }
 
+
+    @Test
+    fun unansweredIncomingInvitationExpiresAndClosesSignallingChannel() {
+        val (callerIdentity, calleeIdentity) = keys()
+        val callerFingerprint = AuthenticatedPeerHandshake.fingerprint(callerIdentity.public)
+        val calleeFingerprint = AuthenticatedPeerHandshake.fingerprint(calleeIdentity.public)
+        val calleeSignalPort = freePort()
+        val callerSignalPort = freePort()
+        val incomingReceived = CountDownLatch(1)
+        val calleeEnded = CountDownLatch(1)
+        val callerEnded = CountDownLatch(1)
+        val calleeReason = AtomicReference<String?>()
+        val callerReason = AtomicReference<String?>()
+
+        val calleeManager = CallManager(
+            localShortId = 200,
+            signalPort = calleeSignalPort,
+            identityPrivateKey = calleeIdentity.private,
+            identityPublicKey = calleeIdentity.public,
+            trustedFingerprintForClient = { callerFingerprint },
+            createVoiceCall = { _, _, _, _, _, _, _ ->
+                throw AssertionError("Media must not start for an unanswered invitation")
+            },
+            onState = { state ->
+                if (state is CallState.Ended) {
+                    calleeReason.set(state.reason)
+                    calleeEnded.countDown()
+                }
+            },
+            onIncoming = { incomingReceived.countDown() },
+            onError = { throw AssertionError("Unexpected callee error", it) },
+            incomingInviteTimeoutMs = 300L
+        )
+        val callerManager = CallManager(
+            localShortId = 100,
+            signalPort = callerSignalPort,
+            identityPrivateKey = callerIdentity.private,
+            identityPublicKey = callerIdentity.public,
+            trustedFingerprintForClient = { calleeFingerprint },
+            createVoiceCall = { _, _, _, _, _, _, _ ->
+                throw AssertionError("Media must not start before ACCEPT")
+            },
+            onState = { state ->
+                if (state is CallState.Ended) {
+                    callerReason.set(state.reason)
+                    callerEnded.countDown()
+                }
+            },
+            onIncoming = {},
+            onError = {}
+        )
+
+        try {
+            calleeManager.start()
+            callerManager.start()
+            assertTrue(
+                "Could not start outgoing call",
+                callerManager.callPeer(
+                    peerHost = "127.0.0.1",
+                    peerShortId = 200,
+                    peerSignalPort = calleeSignalPort,
+                    expectedFingerprint = calleeFingerprint,
+                    callerIp = "",
+                    udpPort = 48111,
+                    codecId = 1,
+                    sampleRateHz = 16_000,
+                    timeoutMs = 5_000L
+                )
+            )
+            assertTrue("Callee did not receive INVITE", incomingReceived.await(5, TimeUnit.SECONDS))
+            assertTrue("Callee did not expire pending invitation", calleeEnded.await(5, TimeUnit.SECONDS))
+            assertEquals("invitation expired", calleeReason.get())
+            assertTrue("Caller did not observe signalling closure", callerEnded.await(5, TimeUnit.SECONDS))
+            assertTrue(
+                "Caller did not report a terminal signalling state",
+                callerReason.get() == "signalling channel closed" ||
+                    callerReason.get() == "signalling channel lost"
+            )
+        } finally {
+            callerManager.close()
+            calleeManager.close()
+        }
+    }
+
     private class FakeVoiceHandle(
         private val started: CountDownLatch,
         private val stopped: CountDownLatch
