@@ -352,7 +352,9 @@ class WifiDirectController(
         connectionAttemptStartedAtNs = null
         // This controller is recreated across Activity stop/start. Release the old
         // framework channel so callbacks cannot accumulate against a stale lifecycle.
-        runCatching { channel?.close() }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            runCatching { channel?.close() }
+        }
         channel = null
     }
 
