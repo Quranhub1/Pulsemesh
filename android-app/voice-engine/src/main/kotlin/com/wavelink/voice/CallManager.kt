@@ -9,6 +9,10 @@ import java.security.PublicKey
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 
 /** Handles the media side of a call; the voice engine implements this. */
 interface VoiceCallHandle {
@@ -62,7 +66,8 @@ class CallManager(
     private val onState: (CallState) -> Unit,
     private val onIncoming: (IncomingCall) -> Unit,
     private val onError: (Exception) -> Unit,
-    private val trustedFingerprintsForClient: ((clientIp: String) -> Set<String>)? = null
+    private val trustedFingerprintsForClient: ((clientIp: String) -> Set<String>)? = null,
+    private val incomingInviteTimeoutMs: Long = 60_000L
 ) : Closeable {
     private data class ActiveCall(
         val callId: UUID,
@@ -80,6 +85,11 @@ class CallManager(
     private var acceptThread: Thread? = null
 
     private val active = AtomicReference<ActiveCall?>()
+    private val pendingIncoming = AtomicReference<IncomingCall?>()
+    private val pendingIncomingExpiry = AtomicReference<ScheduledFuture<*>?>()
+    private val expiryExecutor: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { task ->
+        Thread(task, "pulsemesh-invite-expiry").apply { isDaemon = true }
+    }
     private val running = AtomicBoolean(false)
 
     val isActive: Boolean get() = active.get() != null
@@ -99,7 +109,12 @@ class CallManager(
         running.set(false)
         runCatching { serverSocket?.close() }
         serverSocket = null
+        pendingIncoming.getAndSet(null)?.let { pending ->
+            pendingIncomingExpiry.getAndSet(null)?.cancel(false)
+            runCatching { pending.channel.close() }
+        }
         active.get()?.let { endIt(it, "manager closed") }
+        expiryExecutor.shutdownNow()
         acceptThread?.interrupt()
         acceptThread = null
     }
@@ -247,6 +262,12 @@ class CallManager(
     }
 
     fun acceptIncoming(call: IncomingCall, udpPort: Int): Boolean {
+        if (!pendingIncoming.compareAndSet(call, null)) {
+            runCatching { call.channel.close() }
+            onState(CallState.Ended(call.callId, "invitation expired or no longer pending"))
+            return false
+        }
+        pendingIncomingExpiry.getAndSet(null)?.cancel(false)
         if (active.get() != null) {
             declineIncoming(call, "already in a call")
             return false
@@ -308,6 +329,11 @@ class CallManager(
     }
 
     fun declineIncoming(call: IncomingCall, reason: String = "declined") {
+        if (!pendingIncoming.compareAndSet(call, null)) {
+            runCatching { call.channel.close() }
+            return
+        }
+        pendingIncomingExpiry.getAndSet(null)?.cancel(false)
         try {
             call.channel.send(
                 CallSignal(
@@ -392,17 +418,31 @@ class CallManager(
                     "already in a call"
                 )
             } else {
-                onIncoming(
-                    IncomingCall(
-                        signal.callId,
-                        signal.senderShortId,
-                        clientIp,
-                        signal.senderUdpPort,
-                        signal.codecId,
-                        signal.sampleRateHz,
-                        channel
-                    )
+                val incoming = IncomingCall(
+                    signal.callId,
+                    signal.senderShortId,
+                    clientIp,
+                    signal.senderUdpPort,
+                    signal.codecId,
+                    signal.sampleRateHz,
+                    channel
                 )
+                val previous = pendingIncoming.getAndSet(incoming)
+                if (previous != null) {
+                    runCatching { previous.channel.close() }
+                    pendingIncomingExpiry.getAndSet(null)?.cancel(false)
+                    onState(CallState.Ended(previous.callId, "superseded by another invitation"))
+                }
+                val expiry = expiryExecutor.schedule({
+                    if (pendingIncoming.compareAndSet(incoming, null)) {
+                        runCatching { incoming.channel.close() }
+                        pendingIncomingExpiry.set(null)
+                        onState(CallState.Ended(incoming.callId, "invitation expired"))
+                    }
+                }, incomingInviteTimeoutMs.coerceAtLeast(1L), TimeUnit.MILLISECONDS)
+                pendingIncomingExpiry.set(expiry)
+                if (pendingIncoming.get() === incoming) onIncoming(incoming)
+                else expiry.cancel(false)
             }
         }
     }
