@@ -89,7 +89,13 @@ class JitterBuffer(
     /** Returns the next frame ready for playback, or null while waiting. */
     @Synchronized
     fun poll(nowMs: Long): AudioPacket? {
-        if (playhead == null) playhead = packets.keys.minOrNull() ?: return null
+        if (playhead == null) {
+            val first = packets.firstEntry()?.value ?: return null
+            // Hold the startup window before locking the playhead so earlier reordered
+            // datagrams can arrive and be selected as the true first sequence.
+            if (nowMs < first.receivedAtMs + playoutDelayMs) return null
+            playhead = packets.firstKey()
+        }
         val head = playhead!!
         val current = packets[head]
         if (current != null) {
