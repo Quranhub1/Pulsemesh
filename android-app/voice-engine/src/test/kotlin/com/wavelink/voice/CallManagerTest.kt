@@ -140,6 +140,83 @@ class CallManagerTest {
         }
     }
 
+    @Test
+    fun outgoingCallTimeoutEndsRingingWithoutStartingMedia() {
+        val (callerIdentity, calleeIdentity) = keys()
+        val callerFingerprint = AuthenticatedPeerHandshake.fingerprint(callerIdentity.public)
+        val calleeFingerprint = AuthenticatedPeerHandshake.fingerprint(calleeIdentity.public)
+        val calleeSignalPort = freePort()
+        val callerSignalPort = freePort()
+        val incomingReceived = CountDownLatch(1)
+        val callerRinging = CountDownLatch(1)
+        val callerEnded = CountDownLatch(1)
+        val endedReason = AtomicReference<String?>()
+        val callerError = AtomicReference<Exception?>()
+
+        val calleeManager = CallManager(
+            localShortId = 200,
+            signalPort = calleeSignalPort,
+            identityPrivateKey = calleeIdentity.private,
+            identityPublicKey = calleeIdentity.public,
+            trustedFingerprintForClient = { callerFingerprint },
+            createVoiceCall = { _, _, _, _, _, _, _ ->
+                throw AssertionError("Media must not start when the callee does not accept")
+            },
+            onState = {},
+            onIncoming = { incomingReceived.countDown() },
+            onError = { throw AssertionError("Unexpected callee error", it) }
+        )
+        val callerManager = CallManager(
+            localShortId = 100,
+            signalPort = callerSignalPort,
+            identityPrivateKey = callerIdentity.private,
+            identityPublicKey = callerIdentity.public,
+            trustedFingerprintForClient = { calleeFingerprint },
+            createVoiceCall = { _, _, _, _, _, _, _ ->
+                throw AssertionError("Media must not start before ACCEPT")
+            },
+            onState = { state ->
+                when (state) {
+                    is CallState.Ringing -> callerRinging.countDown()
+                    is CallState.Ended -> {
+                        endedReason.set(state.reason)
+                        callerEnded.countDown()
+                    }
+                    else -> Unit
+                }
+            },
+            onIncoming = {},
+            onError = { callerError.set(it) }
+        )
+
+        try {
+            calleeManager.start()
+            callerManager.start()
+            assertTrue(
+                "Could not start outgoing call",
+                callerManager.callPeer(
+                    peerHost = "127.0.0.1",
+                    peerShortId = 200,
+                    peerSignalPort = calleeSignalPort,
+                    expectedFingerprint = calleeFingerprint,
+                    callerIp = "",
+                    udpPort = 48111,
+                    codecId = 1,
+                    sampleRateHz = 16_000,
+                    timeoutMs = 700L
+                )
+            )
+            assertTrue("Caller did not enter ringing state", callerRinging.await(5, TimeUnit.SECONDS))
+            assertTrue("Callee did not receive INVITE", incomingReceived.await(5, TimeUnit.SECONDS))
+            assertTrue("Caller did not leave ringing after timeout", callerEnded.await(5, TimeUnit.SECONDS))
+            assertEquals("timeout", endedReason.get())
+            assertNull("Caller reported an unexpected error", callerError.get())
+        } finally {
+            callerManager.close()
+            calleeManager.close()
+        }
+    }
+
     private class FakeVoiceHandle(
         private val started: CountDownLatch,
         private val stopped: CountDownLatch
