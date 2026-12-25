@@ -382,6 +382,24 @@ fun PulsemeshNavigation(
                             "sharing" -> {
                                 Text(transferStatus)
                                 Text(wifiStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Select the other device", style = MaterialTheme.typography.titleMedium)
+                                if (wifiPeers.isEmpty()) {
+                                    Text("Discover Wi-Fi Direct peers from Device discovery first.")
+                                } else {
+                                    wifiPeers.forEach { peer ->
+                                        val peerName = peer.deviceName.ifBlank { peer.deviceAddress }
+                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text(peerName, fontWeight = FontWeight.SemiBold)
+                                                Text(peer.deviceAddress, style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                            TextButton({ onSelectCallPeer(peer) }) {
+                                                Text(if (selectedCallPeerAddress == peer.deviceAddress) "Selected" else "Select")
+                                            }
+                                        }
+                                    }
+                                }
                                 Text("Choose the action for this phone:", style = MaterialTheme.typography.titleMedium)
                                 Button(onSendFiles, Modifier.fillMaxWidth(),
                                     enabled = wifiGroupOwnerAddress.isNotBlank() && selectedCallPeerAddress.isNotBlank() && selectedFingerprint.isNotBlank()) {
