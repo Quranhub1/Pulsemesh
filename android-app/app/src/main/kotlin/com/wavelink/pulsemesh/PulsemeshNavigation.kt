@@ -550,9 +550,21 @@ fun PulsemeshNavigation(
                                     }
                                 }
                                 Text("Choose the action for this phone:", style = MaterialTheme.typography.titleMedium)
-                                Button(onSendFiles, Modifier.fillMaxWidth(),
-                                    enabled = wifiGroupOwnerAddress.isNotBlank() && selectedCallPeerAddress.isNotBlank() && selectedFingerprint.isNotBlank()) {
-                                    Text("Send File")
+                                Button(
+                                    onClick = onSendFiles,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    enabled = wifiGroupOwnerAddress.isNotBlank() && selectedFingerprint.isNotBlank()
+                                ) {
+                                    Text("Choose files & send securely")
+                                }
+                                if (selectedFingerprint.isBlank()) {
+                                    Text("Select a trusted recipient above to enable sending.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                } else if (wifiGroupOwnerAddress.isBlank()) {
+                                    Text("Waiting for Wi-Fi Direct to finish connecting. The send action will enable automatically.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Button(onStartReceiver, Modifier.fillMaxWidth(),
                                     enabled = !receiverActive) {
