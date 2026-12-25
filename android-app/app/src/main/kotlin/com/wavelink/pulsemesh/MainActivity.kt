@@ -1187,9 +1187,7 @@ class MainActivity : ComponentActivity() {
           }
         } else {
           wifiStatus = "QR scanned. This Android version requires selecting the host from Wi-Fi Direct discovery."
-          requestWifiDirectPermissions(discover = true) {
-            wifiDirectController?.discoverPeers()
-          }
+          requestWifiDirectPermissions(discover = true)
         }
       }
     } else {
