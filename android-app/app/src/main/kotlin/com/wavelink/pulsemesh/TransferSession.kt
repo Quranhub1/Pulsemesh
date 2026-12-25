@@ -5,16 +5,14 @@ import android.content.Intent
 import androidx.core.content.ContextCompat
 import com.wavelink.media.SecureChunkedFileTransfer
 import com.wavelink.media.SharedFileCipher
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import androidx.lifecycle.Observer
 import com.wavelink.media.TransferBudget
 import com.wavelink.security.AndroidPeerIdentityStore
 import java.io.File
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 
 /**
  * Process-wide owner of secure file transfers and the UI state shown by [MainActivity].
@@ -36,8 +34,7 @@ object TransferSession {
 
     private var receiver: SecureChunkedFileTransfer? = null
     private var appContext: Context? = null
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private var sendJob: Job? = null
+    @Volatile private var queuedSendActive = false
     private val transferBudget = TransferBudget(
         maxConcurrentTransfers = 2,
         maxTotalBytes = 4L * 1024 * 1024 * 1024
@@ -95,7 +92,7 @@ object TransferSession {
         receiver = null
         receiverActive.value = false
         _state.update {
-            it.copy(active = it.active && sendActive, status = if (sendActive) it.status else "Secure file transfer idle")
+            it.copy(active = sendActive, status = if (sendActive) it.status else "Secure file transfer idle")
         }
         maybeStopForeground(app)
     }
@@ -110,39 +107,52 @@ object TransferSession {
         ensure(context)
         val app = appContext ?: return
         if (sendActive) {
-            _state.update { it.copy(status = "Another secure transfer is already running") }
+            _state.update { it.copy(status = "Another secure transfer is already queued or running") }
             return
         }
-        _state.update { it.copy(active = true, status = "Authenticating peer and sending ${file.name}") }
-        ensureForeground(app)
-        sendJob = scope.launch {
-            val result = runCatching {
-                val identity = AndroidPeerIdentityStore().getOrCreate()
-                SecureChunkedFileTransfer(transferBudget = transferBudget).use { transfer ->
-                    transfer.sendFileAuthenticated(
-                        host = host,
-                        port = PORT,
-                        file = file,
-                        identityPrivateKey = identity.private,
-                        identityPublicKey = identity.public,
-                        expectedFingerprint = fingerprint,
-                        cipher = cipher
-                    )
+        val workId = runCatching {
+            TransferWorkScheduler.enqueue(app, file, host, fingerprint)
+        }.getOrElse { error ->
+            _state.update { it.copy(status = "Could not queue transfer: ${error.message ?: "invalid transfer"}", active = false) }
+            return
+        }
+        queuedSendActive = true
+        _state.update { it.copy(active = true, status = "Transfer queued; waiting for a connection to $host") }
+        val liveData = WorkManager.getInstance(app).getWorkInfoByIdLiveData(workId)
+        val observer = object : Observer<WorkInfo> {
+            override fun onChanged(info: WorkInfo?) {
+                if (info == null) return
+                when (info.state) {
+                    WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> {
+                        queuedSendActive = true
+                        _state.update { it.copy(active = true, status = "Transfer queued; will retry automatically when the network is available") }
+                    }
+                    WorkInfo.State.RUNNING -> {
+                        queuedSendActive = true
+                        _state.update { it.copy(active = true, status = "Authenticating peer and sending ${file.name}") }
+                    }
+                    WorkInfo.State.SUCCEEDED -> {
+                        queuedSendActive = false
+                        _state.update { it.copy(active = receiverActive.value, status = "Secure transfer sent and acknowledged: ${file.name}") }
+                        liveData.removeObserver(this)
+                    }
+                    WorkInfo.State.FAILED -> {
+                        queuedSendActive = false
+                        _state.update { it.copy(active = receiverActive.value, status = "Secure transfer failed after retries. Check peer reachability and trust.") }
+                        liveData.removeObserver(this)
+                    }
+                    WorkInfo.State.CANCELLED -> {
+                        queuedSendActive = false
+                        _state.update { it.copy(active = receiverActive.value, status = "Secure transfer cancelled") }
+                        liveData.removeObserver(this)
+                    }
                 }
             }
-            _state.update { current ->
-                current.copy(
-                    status = result.fold(
-                        { "Secure transfer sent and acknowledged: ${file.name}" },
-                        { "Secure transfer failed: ${it.message ?: "network error"}" }
-                    ),
-                    active = false
-                )
-            }
         }
+        liveData.observeForever(observer)
     }
 
-    val sendActive: Boolean get() = sendJob?.isActive == true
+    val sendActive: Boolean get() = queuedSendActive
 
     private fun ensureForeground(app: Context) {
         ContextCompat.startForegroundService(
