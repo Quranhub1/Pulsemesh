@@ -54,6 +54,8 @@ class CallManager(
         peerShortId: Int,
         session: EphemeralSecureSession,
         udpPort: Int,
+        codecId: Int,
+        sampleRateHz: Int,
         onError: (Exception) -> Unit
     ) -> VoiceCallHandle?,
     private val onState: (CallState) -> Unit,
@@ -186,11 +188,20 @@ class CallManager(
                 return@Thread
             }
 
+            if (acceptSignal.codecId != invite.codecId || acceptSignal.sampleRateHz != invite.sampleRateHz) {
+                runCatching { channel.close() }
+                onError(IllegalStateException("Peer accepted with an incompatible voice codec or sample rate"))
+                onState(CallState.Ended(callId, "incompatible media format"))
+                return@Thread
+            }
+
             val handle = createVoiceCall(
                 peerHost,
                 peerShortId,
                 channel.session(),
                 acceptSignal.senderUdpPort,
+                invite.codecId,
+                invite.sampleRateHz,
                 ::onVoiceError
             ) ?: run {
                 runCatching { channel.close() }
@@ -234,6 +245,8 @@ class CallManager(
             call.senderShortId,
             call.channel.session(),
             udpPort,
+            call.codecId,
+            call.sampleRateHz,
             ::onVoiceError
         ) ?: run {
             declineIncoming(call, "voice unavailable")
