@@ -443,8 +443,15 @@ class CallManager(
                     }
                 }, incomingInviteTimeoutMs.coerceAtLeast(1L), TimeUnit.MILLISECONDS)
                 pendingIncomingExpiry.set(expiry)
-                if (pendingIncoming.get() === incoming) onIncoming(incoming)
-                else expiry.cancel(false)
+                if (pendingIncoming.get() === incoming) {
+                    // UI/service callbacks must never be able to terminate the signaling
+                    // accept loop. Keep the authenticated channel pending for the user.
+                    runCatching { onIncoming(incoming) }.onFailure { error ->
+                        onError(if (error is Exception) error else RuntimeException(error))
+                    }
+                } else {
+                    expiry.cancel(false)
+                }
             }
         }
     }
