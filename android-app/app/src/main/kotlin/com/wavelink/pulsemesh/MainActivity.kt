@@ -1403,11 +1403,20 @@ class MainActivity : ComponentActivity() {
   }
 
   private fun requestScanPermissions() {
-    val required = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) arrayOf(
-      Manifest.permission.BLUETOOTH_SCAN,
-      Manifest.permission.BLUETOOTH_CONNECT,
-      Manifest.permission.BLUETOOTH_ADVERTISE
-    ) else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+    val required = when {
+      Build.VERSION.SDK_INT >= 33 -> arrayOf(
+        Manifest.permission.BLUETOOTH_SCAN,
+        Manifest.permission.BLUETOOTH_CONNECT,
+        Manifest.permission.BLUETOOTH_ADVERTISE,
+        Manifest.permission.NEARBY_WIFI_DEVICES
+      )
+      Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> arrayOf(
+        Manifest.permission.BLUETOOTH_SCAN,
+        Manifest.permission.BLUETOOTH_CONNECT,
+        Manifest.permission.BLUETOOTH_ADVERTISE
+      )
+      else -> arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+    }
     val missing = required.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
     if (missing.isEmpty()) startBleScan() else permissionRequest.launch(missing.toTypedArray())
   }
@@ -1507,14 +1516,19 @@ class MainActivity : ComponentActivity() {
   }
 
   private fun hasBluetoothPermissions(): Boolean {
-    val required = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-      arrayOf(
+    val required = when {
+      Build.VERSION.SDK_INT >= 33 -> arrayOf(
+        Manifest.permission.BLUETOOTH_SCAN,
+        Manifest.permission.BLUETOOTH_CONNECT,
+        Manifest.permission.BLUETOOTH_ADVERTISE,
+        Manifest.permission.NEARBY_WIFI_DEVICES
+      )
+      Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> arrayOf(
         Manifest.permission.BLUETOOTH_SCAN,
         Manifest.permission.BLUETOOTH_CONNECT,
         Manifest.permission.BLUETOOTH_ADVERTISE
       )
-    } else {
-      arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+      else -> arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
     }
     return required.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
   }
