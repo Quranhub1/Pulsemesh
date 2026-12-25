@@ -133,3 +133,14 @@ tests for Wi-Fi Direct/BLE/voice hardware are still manual work.
   AES-GCM key, and the app portal serves them over TLS with a self-signed certificate, but a
   client that accepts the certificate (or bypasses the warning) shares the portal's trust
   decision; the token remains in the URL.
+
+
+### Voice transport health telemetry
+
+Outgoing call setup duration is measured around the authenticated call-signaling operation and
+recorded as a setup-latency observation for `WIFI_DIRECT`. While the UDP voice engine emits its
+periodic jitter-buffer metrics, the app refreshes that route's availability timestamp. Media
+engine failures increment the route failure penalty. This is not an RTT measurement: jitter and
+packet concealment remain call-quality metrics shown separately in the call UI. A fresh voice
+route can be recommended by `AdaptiveTransportCoordinator`, but the current call socket is not
+automatically migrated. Reconnection still requires a new authenticated signaling/media session.
