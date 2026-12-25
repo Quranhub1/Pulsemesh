@@ -11,6 +11,7 @@ import com.wavelink.voice.CallState
 import com.wavelink.voice.IncomingCall
 import com.wavelink.voice.UdpVoiceCallHandle
 import com.wavelink.voice.UdpVoiceEngine
+import com.wavelink.voice.VoiceCallHandle
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -61,10 +62,23 @@ object CallSession {
                 trustedFingerprintForClient = { null },
                 createVoiceCall = { host, shortId, session, udpPort, onError ->
                     val engine = UdpVoiceEngine(computeLocalPeerShortId(app))
+                    val audioSession = CallAudioSession(app, onError)
                     try {
-                        engine.startSecureCall(host, shortId, session, udpPort, onError = onError)
-                        UdpVoiceCallHandle(engine)
+                        audioSession.start()
+                        engine.startSecureCall(
+                            host,
+                            shortId,
+                            session,
+                            udpPort,
+                            onError = { error ->
+                                audioSession.close()
+                                onError(error)
+                            }
+                        )
+                        audioSession.bind(engine)
                     } catch (error: Exception) {
+                        runCatching { engine.stopCall() }
+                        audioSession.close()
                         onError(error)
                         null
                     }
@@ -197,8 +211,27 @@ object CallSession {
     fun accept(incoming: IncomingCall) {
         val context = appContext ?: return
         _state.update { it.copy(incoming = incoming, active = true) }
-        ensureForeground(context)
-        ensure(context)?.acceptIncoming(incoming, MeshProtocol.DEFAULT_VOICE_UDP_PORT)
+        try {
+            ensureForeground(context)
+            val accepted = ensure(context)?.acceptIncoming(incoming, MeshProtocol.DEFAULT_VOICE_UDP_PORT) == true
+            if (!accepted) {
+                _state.update {
+                    it.copy(
+                        status = "Could not accept the incoming call. Check microphone permission and peer availability.",
+                        active = false,
+                        incoming = null
+                    )
+                }
+            }
+        } catch (error: Exception) {
+            _state.update {
+                it.copy(
+                    status = "Could not accept call: " + (error.message ?: error.javaClass.simpleName),
+                    active = false,
+                    incoming = null
+                )
+            }
+        }
     }
 
     @Synchronized

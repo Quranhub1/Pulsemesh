@@ -84,6 +84,8 @@ class SecureSignalChannel private constructor(
                     expectedFingerprint,
                     isInitiator = isInitiator
                 )
+                // Handshake timeout must not become an idle-call timeout.
+                socket.soTimeout = 0
                 return SecureSignalChannel(socket, session)
             } catch (error: Exception) {
                 runCatching { socket.close() }
@@ -113,6 +115,8 @@ class SecureSignalChannel private constructor(
                     expectedFingerprints,
                     isInitiator = isInitiator
                 )
+                // Handshake timeout must not become an idle-call timeout.
+                socket.soTimeout = 0
                 return SecureSignalChannel(socket, session)
             } catch (error: Exception) {
                 runCatching { socket.close() }
@@ -138,6 +142,8 @@ class SecureSignalChannel private constructor(
                     expectedFingerprint,
                     isInitiator = false
                 )
+                // Handshake timeout must not become an idle-call timeout.
+                socket.soTimeout = 0
                 SecureSignalChannel(socket, session)
             } catch (_: Exception) {
                 runCatching { socket.close() }
@@ -163,6 +169,8 @@ class SecureSignalChannel private constructor(
                     expectedFingerprints,
                     isInitiator = false
                 )
+                // Handshake timeout must not become an idle-call timeout.
+                socket.soTimeout = 0
                 SecureSignalChannel(socket, session)
             } catch (_: Exception) {
                 runCatching { socket.close() }
