@@ -11,6 +11,8 @@ import com.wavelink.voice.CallState
 import com.wavelink.voice.IncomingCall
 import com.wavelink.voice.UdpVoiceCallHandle
 import com.wavelink.voice.UdpVoiceEngine
+import com.wavelink.voice.LogarithmicCodec
+import com.wavelink.voice.PcmCodec
 import com.wavelink.voice.VoiceCallHandle
 import java.net.Inet4Address
 import java.net.NetworkInterface
@@ -60,8 +62,13 @@ object CallSession {
                 identityPrivateKey = identity.private,
                 identityPublicKey = identity.public,
                 trustedFingerprintForClient = { null },
-                createVoiceCall = { host, shortId, session, udpPort, onError ->
-                    val engine = UdpVoiceEngine(computeLocalPeerShortId(app))
+                createVoiceCall = { host, shortId, session, udpPort, codecId, sampleRateHz, onError ->
+                    val codec = when (codecId) {
+                        0 -> PcmCodec()
+                        1 -> LogarithmicCodec()
+                        else -> throw IllegalArgumentException("Unsupported negotiated voice codec: $codecId")
+                    }
+                    val engine = UdpVoiceEngine(computeLocalPeerShortId(app), sampleRateHz)
                     val audioSession = CallAudioSession(app, onError)
                     try {
                         audioSession.start()
@@ -73,7 +80,8 @@ object CallSession {
                             onError = { error ->
                                 audioSession.close()
                                 onError(error)
-                            }
+                            },
+                            codec = codec
                         )
                         audioSession.bind(engine)
                     } catch (error: Exception) {
