@@ -119,7 +119,7 @@ object TransferSession {
         queuedSendActive = true
         _state.update { it.copy(active = true, status = "Transfer queued; waiting for a connection to $host") }
         val liveData = WorkManager.getInstance(app).getWorkInfoByIdLiveData(workId)
-        val observer = object : Observer<WorkInfo> {
+        val observer = object : Observer<WorkInfo?> {
             override fun onChanged(info: WorkInfo?) {
                 if (info == null) return
                 when (info.state) {
