@@ -99,7 +99,7 @@ class PairingRequestServer(
             require(seenNonces.putIfAbsent(nonceId, now) == null) { "Pairing request was already used" }
             val requestSignature = Base64.getUrlDecoder().decode(request.getString("signature"))
             require(requestSignature.size in 1..1024) { "Invalid pairing request signature size" }
-            require(verify(requesterKey, requestPayload(requesterFingerprint, requesterName, nonce), requestSignature) {
+            require(verify(requesterKey, requestPayload(requesterFingerprint, requesterName, nonce), requestSignature)) {
                 "Invalid pairing request signature"
             }
 
