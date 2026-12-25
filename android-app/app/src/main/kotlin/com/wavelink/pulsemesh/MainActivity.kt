@@ -1662,9 +1662,10 @@ class MainActivity : ComponentActivity() {
       status = "Select and verify the group owner's fingerprint before calling"
       return
     }
-    requireNotificationPermission {
-      CallSession.callPeer(host, fingerprint)
-    }
+    // Notification permission is not a prerequisite for starting a foreground call service.
+    // Android can run the foreground call with its service notification even when drawer
+    // notifications are disabled; do not silently block the user's explicit call action.
+    CallSession.callPeer(host, fingerprint)
   }
 
   private fun acceptIncomingCall(incoming: IncomingCall) {
@@ -1673,9 +1674,7 @@ class MainActivity : ComponentActivity() {
       status = "Microphone permission is required to accept calls"
       return
     }
-    requireNotificationPermission {
-      CallSession.accept(incoming)
-    }
+    CallSession.accept(incoming)
   }
 
   private fun hasRecordAudio(): Boolean =
