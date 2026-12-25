@@ -55,7 +55,6 @@ class AdaptiveTransportHealthMonitorTest {
         assertTrue(monitor.observations().single().available)
         assertEquals(6_400, monitor.observations().single().throughputKbps)
     }
-}
 
     @Test fun voiceRouteUsesMeasuredCallSetupAndStaysFreshWhileMediaMetricsArrive() {
         var now = 10_000L
@@ -69,3 +68,4 @@ class AdaptiveTransportHealthMonitorTest {
         assertTrue(monitor.observations().isEmpty())
         assertNull(monitor.choose(TransferIntent.VOICE).selected)
     }
+}
