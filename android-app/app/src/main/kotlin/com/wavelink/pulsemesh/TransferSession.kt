@@ -35,6 +35,13 @@ object TransferSession {
     val receiverActive = MutableStateFlow(false)
 
     private var receiver: SecureChunkedFileTransfer? = null
+    private var discovery: TransferPeerDiscovery? = null
+    @Volatile var peerAddress: String = ""
+        private set
+    @Volatile var peerPort: Int = TransferPeerDiscovery.TRANSFER_PORT
+        private set
+    @Volatile var peerFingerprint: String = ""
+        private set
     private var appContext: Context? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var sendJob: Job? = null
@@ -85,6 +92,17 @@ object TransferSession {
                 cipher = cipher
             )
             receiver = started
+            val localFingerprint = com.wavelink.security.AuthenticatedPeerHandshake.fingerprint(identity.public)
+            discovery?.close()
+            discovery = TransferPeerDiscovery(
+                onPeer = { host, port, fingerprint ->
+                    peerAddress = host
+                    peerPort = port
+                    peerFingerprint = fingerprint
+                    _state.update { it.copy(status = "Transfer peer discovered at $host") }
+                },
+                onError = { message -> _state.update { it.copy(status = message) } }
+            ).also { it.start(localFingerprint) }
             receiverActive.value = true
             _state.update { it.copy(active = true, status = "Authenticated file receiver listening on port $PORT") }
             ensureForeground(app)
@@ -100,6 +118,11 @@ object TransferSession {
         val app = ensure(context)
         receiver?.close()
         receiver = null
+        discovery?.close()
+        discovery = null
+        peerAddress = ""
+        peerPort = TransferPeerDiscovery.TRANSFER_PORT
+        peerFingerprint = ""
         receiverActive.value = false
         _state.update {
             it.copy(active = it.active && sendActive, status = if (sendActive) it.status else "Secure file transfer idle")
