@@ -26,6 +26,19 @@ class JitterBufferTest {
         assertNull(buffer.poll(t0 + 20))
     }
 
+    @Test
+    fun startupWindowAllowsEarlierReorderedPacketsBeforePlayheadLocks() {
+        val buffer = JitterBuffer(capacity = 8, initialPlayoutDelayMs = 10,
+            minPlayoutDelayMs = 0, maxGapMs = 100, silenceFrameBytes = 4)
+        assertTrue(buffer.enqueue(packet(2, t0)))
+        assertNull(buffer.poll(t0 + 5))
+        assertTrue(buffer.enqueue(packet(0, t0 + 2)))
+        assertTrue(buffer.enqueue(packet(1, t0 + 3)))
+        assertEquals(0, buffer.poll(t0 + 12)!!.sequence)
+        assertEquals(1, buffer.poll(t0 + 20)!!.sequence)
+        assertEquals(2, buffer.poll(t0 + 20)!!.sequence)
+    }
+
     @Test fun concealsGapAfterTimeoutAndResumes() {
         val buffer = JitterBuffer(capacity = 8, initialPlayoutDelayMs = 10,
             minPlayoutDelayMs = 0, maxGapMs = 100, silenceFrameBytes = 4)
