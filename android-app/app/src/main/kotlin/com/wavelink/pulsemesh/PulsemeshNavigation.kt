@@ -165,7 +165,8 @@ fun PulsemeshNavigation(
     status: String, identityFingerprint: String, wifiStatus: String, wifiGroupOwnerAddress: String,
     isWifiGroupOwner: Boolean, callStatus: String, incomingCall: com.wavelink.voice.IncomingCall?,
     transferStatus: String, receivedCount: Int, receiverActive: Boolean,
-    wifiPeers: List<android.net.wifi.p2p.WifiP2pDevice>, discoveredPeers: List<PulsemeshPeerUiItem>,
+    wifiPeers: List<android.net.wifi.p2p.WifiP2pDevice>, selectedCallPeerAddress: String, selectedCallPeerName: String,
+    discoveredPeers: List<PulsemeshPeerUiItem>,
     trustedPeers: List<Pair<String, String>>, selectedFingerprint: String,
     trustedLabelInput: String, trustedFingerprintInput: String, relayRunning: Boolean,
     relayStatus: String, relayCacheMb: Double, relayMetrics: String, relayPeers: List<RelayPeer>,
@@ -179,7 +180,7 @@ fun PulsemeshNavigation(
     onStopReceiver: () -> Unit, onSendFiles: () -> Unit, onTogglePortal: () -> Unit,
     onToggleRelay: () -> Unit, onRelayPeerChange: (String) -> Unit, onAddRelayPeer: () -> Unit,
     onRemoveRelayPeer: (RelayPeer) -> Unit, onMessageKeyChange: (String) -> Unit,
-    onMessageChange: (String) -> Unit, onBroadcast: () -> Unit, onCall: () -> Unit,
+    onMessageChange: (String) -> Unit, onBroadcast: () -> Unit, onSelectCallPeer: (android.net.wifi.p2p.WifiP2pDevice) -> Unit, onCall: () -> Unit,
     onAcceptCall: (com.wavelink.voice.IncomingCall) -> Unit,
     onDeclineCall: (com.wavelink.voice.IncomingCall) -> Unit
 ) {
@@ -316,8 +317,32 @@ fun PulsemeshNavigation(
                                 Text(callStatus)
                                 Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text("Wi-Fi Direct: " + if (wifiGroupOwnerAddress.isBlank()) "not connected" else wifiGroupOwnerAddress)
+                                Button(onDiscoverWifi, Modifier.fillMaxWidth()) { Text("Refresh nearby Wi-Fi Direct devices") }
+                                Text("Select the device you want to call", style = MaterialTheme.typography.titleMedium)
+                                if (wifiPeers.isEmpty()) {
+                                    Text("No Wi-Fi Direct peers found. Discover peers from Device discovery first.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                } else {
+                                    wifiPeers.forEach { peer ->
+                                        val peerName = peer.deviceName.ifBlank { peer.deviceAddress }
+                                        Card(colors = CardDefaults.cardColors(containerColor = if (selectedCallPeerAddress == peer.deviceAddress) Color(0xFF174C50) else Color(0xFF122743))) {
+                                            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(peerName, fontWeight = FontWeight.SemiBold)
+                                                    Text(peer.deviceAddress, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                    Text(if (peer.status == android.net.wifi.p2p.WifiP2pDevice.CONNECTED) "Connected" else "Available",
+                                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
+                                                TextButton({ onSelectCallPeer(peer) }) {
+                                                    Text(if (selectedCallPeerAddress == peer.deviceAddress) "Selected" else "Select & connect")
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                Text("Selected: " + selectedCallPeerName.ifBlank { "No device selected" }, color = MaterialTheme.colorScheme.primary)
+                                Text("Verify and select the matching trusted fingerprint before calling.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Button(onCall, Modifier.fillMaxWidth(),
-                                    enabled = !isWifiGroupOwner && wifiGroupOwnerAddress.isNotBlank() && selectedFingerprint.isNotBlank()) {
+                                    enabled = selectedCallPeerAddress.isNotBlank() && wifiGroupOwnerAddress.isNotBlank() && selectedFingerprint.isNotBlank()) {
                                     Text("Start secure voice call")
                                 }
                                 incomingCall?.let { incoming ->
@@ -356,18 +381,44 @@ fun PulsemeshNavigation(
                             }
                             "sharing" -> {
                                 Text(transferStatus)
-                                Button(onPickFiles, Modifier.fillMaxWidth()) { Text("Choose files to share") }
-                                Text("Received files: " + receivedCount)
-                                if (isWifiGroupOwner) {
-                                    Button(onStartReceiver, Modifier.fillMaxWidth(), enabled = !receiverActive) { Text("Start secure receiver") }
-                                    Button(onStopReceiver, Modifier.fillMaxWidth(), enabled = receiverActive) { Text("Stop secure receiver") }
+                                Text(wifiStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Select the other device", style = MaterialTheme.typography.titleMedium)
+                                if (wifiPeers.isEmpty()) {
+                                    Text("Discover Wi-Fi Direct peers from Device discovery first.")
                                 } else {
-                                    Button(onSendFiles, Modifier.fillMaxWidth(),
-                                        enabled = wifiGroupOwnerAddress.isNotBlank() && selectedFingerprint.isNotBlank()) {
-                                        Text("Secure-send latest shared file")
+                                    wifiPeers.forEach { peer ->
+                                        val peerName = peer.deviceName.ifBlank { peer.deviceAddress }
+                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text(peerName, fontWeight = FontWeight.SemiBold)
+                                                Text(peer.deviceAddress, style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                            TextButton({ onSelectCallPeer(peer) }) {
+                                                Text(if (selectedCallPeerAddress == peer.deviceAddress) "Selected" else "Select")
+                                            }
+                                        }
                                     }
                                 }
-                                Text("Files are encrypted in local storage before transfer.")
+                                Text("Choose the action for this phone:", style = MaterialTheme.typography.titleMedium)
+                                Button(onSendFiles, Modifier.fillMaxWidth(),
+                                    enabled = wifiGroupOwnerAddress.isNotBlank() && selectedCallPeerAddress.isNotBlank() && selectedFingerprint.isNotBlank()) {
+                                    Text("Send File")
+                                }
+                                Button(onStartReceiver, Modifier.fillMaxWidth(),
+                                    enabled = !receiverActive) {
+                                    Text(if (receiverActive) "Receive File — waiting" else "Receive File")
+                                }
+                                if (receiverActive) {
+                                    Text("Receiver is active. Keep Pulsemesh open; it is waiting for a trusted device to send a file.",
+                                        color = MaterialTheme.colorScheme.primary)
+                                    Button(onStopReceiver, Modifier.fillMaxWidth()) { Text("Stop receiving") }
+                                } else {
+                                    Text("Tap Receive File on the phone that should receive. On the other phone, select this device and tap Send File. Both phones must be connected and trusted.",
+                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text("Received files: " + receivedCount)
+                                Text("Transfers use peer authentication and encrypted file transport.", style = MaterialTheme.typography.bodySmall)
                             }
                             "portal" -> {
                                 Text(if (portalRunning) "Browser portal is running" else "Browser portal is stopped")

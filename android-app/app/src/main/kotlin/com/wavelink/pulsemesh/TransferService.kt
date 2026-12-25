@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.content.pm.ServiceInfo
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,7 +44,13 @@ class TransferService : Service() {
 
             else -> {
                 if (TransferSession.receiverActive.value || TransferSession.sendActive) {
-                    startForegroundCompat()
+                    try {
+                        startForegroundCompat()
+                    } catch (error: Exception) {
+                        TransferSession.reportServiceFailure(error)
+                        stopSelf()
+                        return START_NOT_STICKY
+                    }
                     if (monitor == null) {
                         monitor = scope.launch {
                             while (isActive) {
@@ -87,7 +94,7 @@ class TransferService : Service() {
             )
             .build()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification, 4)
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }

@@ -86,12 +86,26 @@ object CallSession {
                     runCatching { TrustedPeerRegistry(app).trustedFingerprints().toSet() }.getOrDefault(emptySet())
                 },
                 onError = { error ->
-                    _state.update { it.copy(status = "Call error: ${error.message ?: error.javaClass.simpleName}") }
+                    _state.update {
+                        it.copy(
+                            status = "Call failed: " + (error.message ?: error.javaClass.simpleName),
+                            active = false,
+                            incoming = null
+                        )
+                    }
                 }
             )
-            manager = created
             created.start()
+            manager = created
             created
+        }.onFailure { error ->
+            _state.update {
+                it.copy(
+                    status = "Voice manager could not start: " + (error.message ?: error.javaClass.simpleName),
+                    active = false,
+                    incoming = null
+                )
+            }
         }.getOrNull()?.also {
             appContext = app
         }
@@ -99,16 +113,31 @@ object CallSession {
 
     @Synchronized
     fun callPeer(host: String, fingerprint: String) {
-        val context = appContext ?: return
+        val context = appContext
+        if (context == null) {
+            _state.update { it.copy(status = "Voice call unavailable: Pulsemesh voice manager is not initialized", active = false) }
+            return
+        }
+        if (host.isBlank() || fingerprint.isBlank()) {
+            _state.update { it.copy(status = "Voice call unavailable: select a connected, trusted peer", active = false) }
+            return
+        }
         val current = ensure(context) ?: return
         val localIp = wifiDirectIpv4()
         if (localIp == null) {
-            _state.update { it.copy(status = "No Wi-Fi Direct interface address is available for voice") }
+            _state.update { it.copy(status = "No Wi-Fi Direct interface address is available for voice", active = false) }
             return
         }
-        _state.update { it.copy(active = true) }
-        ensureForeground(context)
-        current.callPeer(
+        _state.update { it.copy(status = "Calling " + host + " • establishing authenticated voice connection…", active = true, incoming = null) }
+        try {
+            ensureForeground(context)
+        } catch (error: Exception) {
+            _state.update {
+                it.copy(status = "Could not start the voice foreground service: " + (error.message ?: error.javaClass.simpleName), active = false)
+            }
+            return
+        }
+        val started = current.callPeer(
             peerHost = host,
             peerShortId = host.hashCode(),
             peerSignalPort = MeshProtocol.DEFAULT_CONTROL_TCP_PORT,
@@ -119,6 +148,9 @@ object CallSession {
             sampleRateHz = 16_000,
             timeoutMs = 15_000L
         )
+        if (!started) {
+            _state.update { it.copy(status = "Voice call could not start. Check the selected peer and active call state.", active = false) }
+        }
     }
 
     /**
