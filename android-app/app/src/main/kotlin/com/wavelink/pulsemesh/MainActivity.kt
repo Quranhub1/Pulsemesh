@@ -197,9 +197,8 @@ class MainActivity : ComponentActivity() {
           this, pair, { DeviceNameStore(this).get() }
         ) { request, respond ->
           runOnUiThread {
-            if (pendingPairingDecision != null) {
-              respond(false)
-            } else {
+            if (pendingPairingDecision != null) respond(false)
+            else {
               pendingPairingRequest = request
               pendingPairingDecision = respond
               pairingStatus = "Pairing request received from ${request.deviceName}"
@@ -240,6 +239,7 @@ class MainActivity : ComponentActivity() {
           wifiGroupOwnerAddress = wifiGroupOwnerAddress,
           isWifiGroupOwner = isWifiGroupOwner,
           callStatus = callUiState.status,
+          callQualityStatus = callUiState.callQuality,
           incomingCall = callUiState.incoming,
           transferStatus = buildString {
             append(transferUi.status)
@@ -1183,9 +1183,7 @@ class MainActivity : ComponentActivity() {
       refreshAdvertisement()
       pairingStatus = "Device name saved and discovery advertisement refreshed"
       status = "Your device is now advertised as $deviceName"
-    }.onFailure {
-      pairingStatus = it.message ?: "Could not save device name"
-    }
+    }.onFailure { pairingStatus = it.message ?: "Could not save device name" }
   }
 
   private fun respondToPairing(approved: Boolean) {
@@ -1195,8 +1193,7 @@ class MainActivity : ComponentActivity() {
     pendingPairingRequest = null
     if (approved && request != null) {
       runCatching {
-        val registry = TrustedPeerRegistry(this)
-        registry.trustPeerAfterUserConfirmation(request.fingerprint, request.deviceName)
+        TrustedPeerRegistry(this).trustPeerAfterUserConfirmation(request.fingerprint, request.deviceName)
         val entry = request.fingerprint.lowercase() to request.deviceName
         val index = trustedPeers.indexOfFirst { it.first.equals(request.fingerprint, true) }
         if (index >= 0) trustedPeers[index] = entry else trustedPeers.add(entry)
@@ -1214,10 +1211,7 @@ class MainActivity : ComponentActivity() {
 
   private fun pairDiscoveredPeer(peer: DiscoveredCallPeer) {
     val identity = identityKeyPair
-    if (identity == null) {
-      pairingStatus = "Secure device identity is unavailable"
-      return
-    }
+    if (identity == null) { pairingStatus = "Secure device identity is unavailable"; return }
     pairingStatus = "Sending a signed pairing request to ${peer.label}…"
     lifecycleScope.launch {
       runCatching {
@@ -1231,10 +1225,9 @@ class MainActivity : ComponentActivity() {
         val entry = peer.fingerprint.lowercase() to remoteName
         if (index >= 0) trustedPeers[index] = entry else trustedPeers.add(entry)
         trustedPeerFingerprint = peer.fingerprint.lowercase()
+        selectedCallPeerFingerprint = peer.fingerprint.lowercase()
         pairingStatus = "Paired with $remoteName. Identity verified and saved on both devices."
-      }.onFailure {
-        pairingStatus = it.message ?: "Device pairing failed"
-      }
+      }.onFailure { pairingStatus = it.message ?: "Device pairing failed" }
     }
   }
 
@@ -1638,7 +1631,7 @@ class MainActivity : ComponentActivity() {
       val battery = (getSystemService(Context.BATTERY_SERVICE) as BatteryManager)
         .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 } ?: 0
       val capabilities = (if (portalRunning) MeshProtocol.CAP_WEB_PORTAL or MeshProtocol.CAP_MEDIA_SHARE else 0)
-      current.start(localPeerShortId(), capabilities, battery, deviceName)
+      current.start(localPeerShortId(), capabilities, battery)
     }.onFailure {
       status = "BLE advertising unavailable: " + (it.message ?: "permission or adapter error")
     }

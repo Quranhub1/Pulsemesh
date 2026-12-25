@@ -165,7 +165,7 @@ fun PulsemeshNavigation(
     status: String, identityFingerprint: String, deviceName: String,
     pendingPairingRequest: IncomingPairingRequest?, pairingStatus: String,
     wifiStatus: String, wifiGroupOwnerAddress: String,
-    isWifiGroupOwner: Boolean, callStatus: String, incomingCall: com.wavelink.voice.IncomingCall?,
+    isWifiGroupOwner: Boolean, callStatus: String, callQualityStatus: String, incomingCall: com.wavelink.voice.IncomingCall?,
     transferStatus: String, transferItems: List<TransferSession.FileProgress>, receivedCount: Int, receiverActive: Boolean,
     wifiPeers: List<android.net.wifi.p2p.WifiP2pDevice>, selectedCallPeerAddress: String, selectedCallPeerName: String,
     callPeers: List<DiscoveredCallPeer>, selectedCallPeerFingerprint: String, onSelectDiscoveredCallPeer: (String) -> Unit,
@@ -334,6 +334,13 @@ fun PulsemeshNavigation(
                             }
                             "calls" -> {
                                 Text(callStatus)
+                                if (callQualityStatus.isNotBlank()) {
+                                    Text(
+                                        callQualityStatus,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                                 Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Button(onDiscoverWifi, Modifier.fillMaxWidth()) { Text("Refresh nearby Wi-Fi Direct devices") }
                                 Text("Available secure-call devices (" + callPeers.size + ")", style = MaterialTheme.typography.titleMedium)
@@ -374,8 +381,7 @@ fun PulsemeshNavigation(
                             }
                             "trusted" -> {
                                 Text("Nearby devices", style = MaterialTheme.typography.titleMedium)
-                                Text("Select Add device to send a signed request. The other device must confirm before either side saves the identity.",
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Select Add device to send a signed request. The other device must confirm before either side saves the identity.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(pairingStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                                 val pairablePeers = callPeers.filterNot { peer -> trustedPeers.any { it.first.equals(peer.fingerprint, true) } }
                                 if (pairablePeers.isEmpty()) Text("No untrusted network-discovered devices. Scan nearby devices first.")
@@ -385,8 +391,7 @@ fun PulsemeshNavigation(
                                             Column(Modifier.weight(1f)) {
                                                 Text(peer.label, fontWeight = FontWeight.SemiBold)
                                                 Text(peer.host, style = MaterialTheme.typography.bodySmall)
-                                                Text(peer.fingerprint, style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text(peer.fingerprint, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             }
                                             Button({ onPairDiscoveredPeer(peer) }) { Text("Add device") }
                                         }
@@ -523,8 +528,7 @@ fun PulsemeshNavigation(
                             }
                             "settings" -> {
                                 Text("Device name", style = MaterialTheme.typography.titleMedium)
-                                OutlinedTextField(value = deviceName, onValueChange = onDeviceNameChange,
-                                    label = { Text("Name visible to nearby devices") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                OutlinedTextField(value = deviceName, onValueChange = onDeviceNameChange, label = { Text("Name visible to nearby devices") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                                 Button(onSaveDeviceName, Modifier.fillMaxWidth(), enabled = deviceName.isNotBlank()) { Text("Save device name") }
                                 Text("This name is advertised to other Pulsemesh devices during discovery and pairing.")
                                 Text("Device identity fingerprint", style = MaterialTheme.typography.titleMedium)
