@@ -36,6 +36,9 @@ object CallSession {
 
     private var manager: CallManager? = null
     private var appContext: Context? = null
+    private var peerDiscovery: CallPeerDiscovery? = null
+    private val _discoveredPeers = MutableStateFlow<List<DiscoveredCallPeer>>(emptyList())
+    val discoveredPeers: StateFlow<List<DiscoveredCallPeer>> = _discoveredPeers
 
     @Synchronized
     fun ensure(context: Context): CallManager? {
@@ -91,6 +94,16 @@ object CallSession {
             )
             manager = created
             created.start()
+            val localFingerprint = com.wavelink.security.AuthenticatedPeerHandshake.fingerprint(identity.public)
+            peerDiscovery?.close()
+            peerDiscovery = CallPeerDiscovery(
+                signalPort = MeshProtocol.DEFAULT_CONTROL_TCP_PORT,
+                onPeer = { peer ->
+                    _discoveredPeers.update { old ->
+                        (old.filterNot { it.fingerprint == peer.fingerprint } + peer).sortedBy { it.label }
+                    }
+                }
+            ).also { it.start(localFingerprint) }
             created
         }.getOrNull()?.also {
             appContext = app
@@ -174,6 +187,9 @@ object CallSession {
         if (_state.value.active || _state.value.incoming != null) return
         manager?.let { runCatching { it.close() } }
         manager = null
+        peerDiscovery?.close()
+        peerDiscovery = null
+        _discoveredPeers.value = emptyList()
         app.stopService(Intent(app, CallService::class.java))
         _state.value = UiState()
     }
