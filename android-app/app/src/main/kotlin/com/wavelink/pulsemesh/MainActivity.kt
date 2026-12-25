@@ -217,6 +217,7 @@ class MainActivity : ComponentActivity() {
           wifiGroupOwnerAddress = wifiGroupOwnerAddress,
           isWifiGroupOwner = isWifiGroupOwner,
           callStatus = callUiState.status,
+          callQualityStatus = callUiState.callQuality,
           incomingCall = callUiState.incoming,
           transferStatus = buildString {
             append(transferUi.status)
