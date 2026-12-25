@@ -190,7 +190,6 @@ object TransferSession {
             entry.id to scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
                 try {
                     sendSlots.withPermit {
-                        updateFile(entry.id) { it.copy(status = "Preparing secure connection") }
                         val identity = identityDeferred.await()
                         updateFile(entry.id) { it.copy(status = "Connecting") }
                         val transferStartedAt = System.nanoTime()
