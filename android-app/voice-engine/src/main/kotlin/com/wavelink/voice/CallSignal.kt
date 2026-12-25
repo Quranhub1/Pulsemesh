@@ -38,7 +38,8 @@ data class CallSignal(
             "Unsupported sample rate"
         }
         if (type == CallSignalType.INVITE) {
-            require(senderIp.isNotBlank()) { "INVITE requires a sender IP" }
+            // The authenticated TCP peer address is authoritative; senderIp may be omitted
+            // when Android does not expose a routable Wi-Fi Direct interface address.
             require(senderUdpPort in 1..65535) { "INVITE requires a UDP port" }
             require(codecId != 0) { "INVITE requires a codec" }
             require(sampleRateHz != 0) { "INVITE requires a sample rate" }
