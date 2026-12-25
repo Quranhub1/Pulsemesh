@@ -3,6 +3,7 @@ package com.wavelink.voice
 import com.wavelink.security.EphemeralSecureSession
 import java.io.Closeable
 import java.net.ServerSocket
+import java.net.SocketTimeoutException
 import java.security.PrivateKey
 import java.security.PublicKey
 import java.util.UUID
@@ -152,8 +153,14 @@ class CallManager(
             val deadline = System.currentTimeMillis() + timeoutMs
             var accept: CallSignal? = null
             while (System.currentTimeMillis() < deadline) {
+                val remainingMs = (deadline - System.currentTimeMillis())
+                    .coerceAtLeast(1L)
+                    .coerceAtMost(Int.MAX_VALUE.toLong())
+                    .toInt()
                 val reply = try {
-                    channel.receive()
+                    channel.receive(remainingMs)
+                } catch (_: SocketTimeoutException) {
+                    break
                 } catch (error: Exception) {
                     onError(error)
                     runCatching { channel.close() }
@@ -337,7 +344,10 @@ class CallManager(
             } ?: continue
 
             val signal = try {
-                channel.receive()
+                channel.receive(INCOMING_INVITE_TIMEOUT_MS)
+            } catch (_: SocketTimeoutException) {
+                runCatching { channel.close() }
+                continue
             } catch (error: Exception) {
                 onError(error)
                 runCatching { channel.close() }
@@ -399,5 +409,9 @@ class CallManager(
             runCatching { call.channel.close() }
             onState(CallState.Ended(call.callId, reason))
         }
+    }
+
+    companion object {
+        private const val INCOMING_INVITE_TIMEOUT_MS = 5_000
     }
 }
