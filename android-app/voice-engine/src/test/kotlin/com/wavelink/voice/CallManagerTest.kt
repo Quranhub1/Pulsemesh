@@ -33,6 +33,7 @@ class CallManagerTest {
         val calleeSignalPort = freePort()
         val callerSignalPort = freePort()
 
+        val callerRinging = CountDownLatch(1)
         val callerConnected = CountDownLatch(1)
         val calleeConnected = CountDownLatch(1)
         val callerStarted = CountDownLatch(1)
@@ -88,6 +89,7 @@ class CallManagerTest {
             },
             onState = { state ->
                 when (state) {
+                    is CallState.Ringing -> callerRinging.countDown()
                     is CallState.Connected -> callerConnected.countDown()
                     is CallState.Ended -> {
                         callerEndedReason.set(state.reason)
@@ -118,6 +120,7 @@ class CallManagerTest {
                 )
             )
 
+            assertTrue("Caller did not enter outgoing ringing state", callerRinging.await(10, TimeUnit.SECONDS))
             assertTrue("Caller did not connect", callerConnected.await(10, TimeUnit.SECONDS))
             assertTrue("Callee did not connect", calleeConnected.await(10, TimeUnit.SECONDS))
             assertTrue("Caller voice did not start", callerStarted.await(10, TimeUnit.SECONDS))
