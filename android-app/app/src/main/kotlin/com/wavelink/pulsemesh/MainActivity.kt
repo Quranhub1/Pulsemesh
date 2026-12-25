@@ -1100,7 +1100,14 @@ class MainActivity : ComponentActivity() {
         onConnectionChanged = { info: WifiP2pInfo -> runOnUiThread {
           wifiGroupOwnerAddress = if (info.groupFormed) info.groupOwnerAddress?.hostAddress.orEmpty() else ""
           isWifiGroupOwner = info.groupFormed && info.isGroupOwner
-          if (info.groupFormed) wifiConnectionPending = false
+          if (info.groupFormed) {
+            wifiConnectionPending = false
+            // Both group owner and client must advertise a live receiver: either device
+            // can be the destination of a file transfer.
+            startSecureReceive()
+          } else {
+            stopSecureReceive()
+          }
           wifiStatus = when {
             info.groupFormed && info.isGroupOwner -> "Connected • this device is the Wi-Fi Direct host"
             info.groupFormed -> "Connected • group owner $wifiGroupOwnerAddress"
@@ -1147,10 +1154,8 @@ class MainActivity : ComponentActivity() {
   }
 
   private fun startSecureReceive() {
-    if (wifiGroupOwnerAddress.isBlank()) {
-      wifiStatus = "Connect to a Wi-Fi Direct peer before waiting for a file"
-      return
-    }
+    // The receiver binds locally and is useful on either side of the P2P group;
+    // the group-owner address is only needed by the sender when resolving its peer.
     TransferSession.startReceiver(
       this,
       outputDir = sharedDirectory,

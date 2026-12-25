@@ -340,8 +340,10 @@ class SecureChunkedFileTransfer(
         require(outputDir.isDirectory && outputDir.canWrite()) { "Output directory is not writable" }
 
         val server = ServerSocket().apply {
-            reuseAddress = false
-            bind(InetSocketAddress(port))
+            // Rebind cleanly after Wi-Fi Direct group recreation and listen on all
+            // local interfaces, including the Wi-Fi Direct P2P interface.
+            reuseAddress = true
+            bind(InetSocketAddress("0.0.0.0", port))
         }
         check(receiverSockets.putIfAbsent(port, server) == null) {
             server.close()
