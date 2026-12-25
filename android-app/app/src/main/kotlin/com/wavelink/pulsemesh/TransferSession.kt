@@ -190,10 +190,16 @@ object TransferSession {
                         var firstProgressLatencyMs: Long? = null
                         var lastBytes = 0L
                         var lastAt = transferStartedAt
+                        // Use the advertised listener port only when its beacon fingerprint
+                        // matches the explicitly selected trusted recipient. Otherwise retain
+                        // the protocol default and let the authenticated handshake reject a mismatch.
+                        val advertisedPort = peerPort.takeIf {
+                            peerAddress == host && peerFingerprint.equals(fingerprint, ignoreCase = true)
+                        } ?: PORT
                         SecureChunkedFileTransfer(transferBudget = transferBudget).use { transfer ->
                             transfer.sendFileAuthenticated(
                                 host = host,
-                                port = PORT,
+                                port = advertisedPort,
                                 file = file,
                                 identityPrivateKey = identity.private,
                                 identityPublicKey = identity.public,
