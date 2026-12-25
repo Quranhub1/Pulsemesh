@@ -80,8 +80,8 @@ class ChunkedFileTransfer(
             socket.connect(InetSocketAddress(host, port), socketTimeoutMs)
             socket.soTimeout = socketTimeoutMs
             socket.sendBufferSize = SOCKET_BUFFER_SIZE_BYTES
-            socket.receiveBufferSize = SOCKET_BUFFER_SIZE_BYTES
-            socket.tcpNoDelay = true
+                        socket.receiveBufferSize = SOCKET_BUFFER_SIZE_BYTES
+                        socket.tcpNoDelay = true
 
             val out = DataOutputStream(socket.getOutputStream())
             val input = DataInputStream(socket.getInputStream())
@@ -205,8 +205,8 @@ class ChunkedFileTransfer(
     ) {
         socket.soTimeout = socketTimeoutMs
         socket.sendBufferSize = SOCKET_BUFFER_SIZE_BYTES
-            socket.receiveBufferSize = SOCKET_BUFFER_SIZE_BYTES
-            socket.tcpNoDelay = true
+                        socket.receiveBufferSize = SOCKET_BUFFER_SIZE_BYTES
+                        socket.tcpNoDelay = true
 
         val input = DataInputStream(socket.getInputStream())
         val out = DataOutputStream(socket.getOutputStream())
