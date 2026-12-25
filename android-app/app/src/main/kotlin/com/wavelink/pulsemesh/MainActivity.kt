@@ -3,6 +3,11 @@ package com.wavelink.pulsemesh
 import android.Manifest
 import android.bluetooth.BluetoothManager
 import android.content.Context
+import android.content.ContentValues
+import android.media.MediaScannerConnection
+import android.os.Environment
+import android.provider.MediaStore
+import android.webkit.MimeTypeMap
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.Cursor
@@ -147,6 +152,11 @@ class MainActivity : ComponentActivity() {
     val action = pendingVoiceAction
     pendingVoiceAction = null
     if (granted) action?.invoke() else status = "Microphone permission is required for voice calls"
+  }
+
+  private val legacyStoragePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    if (granted) startSecureReceive()
+    else wifiStatus = "Storage permission is required on Android 9 and earlier to save files in Internal storage/Pulsemesh"
   }
 
   private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -1335,15 +1345,79 @@ class MainActivity : ComponentActivity() {
   }
 
   private fun startSecureReceive() {
-    // The receiver binds locally and is useful on either side of the P2P group;
-    // the group-owner address is only needed by the sender when resolving its peer.
+    if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
+      ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+    ) {
+      legacyStoragePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+      return
+    }
+    // Keep the authenticated transfer encrypted in private staging, then publish a decrypted
+    // playable copy to the public Internal storage/Pulsemesh folder.
     TransferSession.startReceiver(
       this,
       outputDir = sharedDirectory,
       trustedFingerprintsProvider = { TrustedPeerRegistry(this).trustedFingerprints().toSet() },
-      cipher = sharedFileCipher
+      cipher = sharedFileCipher,
+      onFileComplete = { encryptedFile ->
+        runOnUiThread {
+          lifecycleScope.launch {
+            val published = withContext(Dispatchers.IO) { publishReceivedFile(encryptedFile) }
+            wifiStatus = published.fold(
+              onSuccess = { "Received and saved to Internal storage/Pulsemesh/${it.name}" },
+              onFailure = { "Received securely, but could not publish playable file: ${it.message ?: "storage error"}" }
+            )
+          }
+        }
+      }
     )
     wifiStatus = TransferSession.state.value.status
+  }
+
+  private fun publishReceivedFile(encryptedFile: File): Result<File> = runCatching {
+    val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(encryptedFile.extension.lowercase())
+      ?: "application/octet-stream"
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      val values = ContentValues().apply {
+        put(MediaStore.MediaColumns.DISPLAY_NAME, encryptedFile.name)
+        put(MediaStore.MediaColumns.MIME_TYPE, mime)
+        put(MediaStore.MediaColumns.RELATIVE_PATH, "Pulsemesh/")
+        put(MediaStore.MediaColumns.IS_PENDING, 1)
+      }
+      val uri = contentResolver.insert(MediaStore.Files.getContentUri("external"), values)
+        ?: error("Android could not create the public Pulsemesh media entry")
+      try {
+        contentResolver.openOutputStream(uri, "w")?.use { output ->
+          encryptedFile.inputStream().use { input ->
+            sharedFileCipher.decrypt(input, output, encryptedFile.name.toByteArray())
+          }
+        } ?: error("Android could not open the public Pulsemesh file")
+        contentResolver.update(uri, ContentValues().apply {
+          put(MediaStore.MediaColumns.IS_PENDING, 0)
+        }, null, null)
+        File(Environment.getExternalStorageDirectory(), "Pulsemesh/${encryptedFile.name}")
+      } catch (error: Exception) {
+        contentResolver.delete(uri, null, null)
+        throw error
+      }
+    } else {
+      val directory = File(Environment.getExternalStorageDirectory(), "Pulsemesh").apply {
+        check(isDirectory || mkdirs()) { "Could not create Internal storage/Pulsemesh" }
+      }
+      val output = File(directory, encryptedFile.name)
+      val temporary = File(directory, "${encryptedFile.name}.receiving")
+      try {
+        encryptedFile.inputStream().use { input ->
+          temporary.outputStream().use { target ->
+            sharedFileCipher.decrypt(input, target, encryptedFile.name.toByteArray())
+          }
+        }
+        check(temporary.renameTo(output)) { "Could not finalize public file" }
+      } finally {
+        temporary.delete()
+      }
+      MediaScannerConnection.scanFile(this, arrayOf(output.absolutePath), arrayOf(mime), null)
+      output
+    }
   }
 
   private fun stopSecureReceive() {
