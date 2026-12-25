@@ -492,6 +492,7 @@ class SecureChunkedFileTransfer(
             val offset = if (existing <= total) existing else 0L
             writeSecureFrame(output, session, resumeFrame(offset))
 
+            var expectedDigest = ByteArray(32)
             RandomAccessFile(partial, "rw").use { destination ->
                 destination.setLength(offset)
                 destination.seek(offset)
@@ -513,7 +514,7 @@ class SecureChunkedFileTransfer(
                 require(end.readUnsignedByte() == TYPE_END && end.available() == 32) {
                     "Missing or malformed secure transfer digest"
                 }
-                val expectedDigest = ByteArray(32).also(end::readFully)
+                expectedDigest = ByteArray(32).also(end::readFully)
                 destination.fd.sync()
             }
 
