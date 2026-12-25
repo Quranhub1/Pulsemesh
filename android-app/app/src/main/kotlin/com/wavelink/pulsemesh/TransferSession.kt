@@ -225,6 +225,7 @@ object TransferSession {
                                 bytes = file.length().coerceAtLeast(1L),
                                 durationMs = ((completedAt - transferStartedAt).coerceAtLeast(1L) / 1_000_000L).coerceAtLeast(1L)
                             )
+                            AdaptiveTransportRuntime.choose(TransferIntent.FILE)
                         }
                         updateFile(entry.id) {
                             it.copy(sentBytes = it.totalBytes, status = "Completed", bytesPerSecond = 0L)
@@ -232,6 +233,7 @@ object TransferSession {
                     }
                 } catch (error: Exception) {
                     AdaptiveTransportRuntime.recordFailure(MeshTransport.LOCAL_WIFI)
+                    AdaptiveTransportRuntime.choose(TransferIntent.FILE)
                     updateFile(entry.id) {
                         it.copy(
                             status = "Failed",
