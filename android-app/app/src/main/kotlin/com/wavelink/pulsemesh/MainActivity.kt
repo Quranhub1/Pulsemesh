@@ -87,6 +87,9 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
   private val discovered = mutableStateListOf<DiscoveredPeer>()
   private val wifiPeers = mutableStateListOf<WifiP2pDevice>()
+  private val nearbyEndpoints = mutableStateListOf<Pair<String, String>>()
+  private var nearbyPendingRequest by mutableStateOf<Triple<String, String, String>?>(null)
+  private var nearbyTransport: NearbyConnectionsTransport? = null
   private val trustedPeers = mutableStateListOf<Pair<String, String>>()
   private var wifiDirectController: WifiDirectController? = null
   private var wifiStatus by mutableStateOf("Wi-Fi Direct not started")
@@ -200,6 +203,11 @@ class MainActivity : ComponentActivity() {
           receivedCount = transferUi.received,
           receiverActive = receiverActive,
           wifiPeers = wifiPeers.toList(),
+          nearbyEndpoints = nearbyEndpoints.toList(),
+          nearbyPendingRequest = nearbyPendingRequest,
+          onConnectNearby = { endpointId -> nearbyTransport?.requestConnection("Pulsemesh", endpointId) },
+          onAcceptNearby = { endpointId -> nearbyTransport?.acceptConnection(endpointId); nearbyPendingRequest = null },
+          onRejectNearby = { endpointId -> nearbyTransport?.rejectConnection(endpointId); nearbyPendingRequest = null },
           discoveredPeers = discovered.map { peer ->
             PulsemeshPeerUiItem(
               peer.deviceAddress,
@@ -1422,6 +1430,42 @@ class MainActivity : ComponentActivity() {
         }
       }, onScanError = { code -> runOnUiThread { status = "BLE scan failed (code " + code + ")" } }).also { it.start() }
 
+      nearbyTransport?.close()
+      nearbyEndpoints.clear()
+      nearbyTransport = NearbyConnectionsTransport(
+        context = this,
+        onEndpointFound = { endpointId, name ->
+          runOnUiThread {
+            val index = nearbyEndpoints.indexOfFirst { it.first == endpointId }
+            if (index >= 0) nearbyEndpoints[index] = endpointId to name else nearbyEndpoints.add(endpointId to name)
+          }
+        },
+        onEndpointLost = { endpointId -> runOnUiThread { nearbyEndpoints.removeAll { it.first == endpointId } } },
+        onConnectionRequest = { endpointId, name, token ->
+          runOnUiThread {
+            nearbyPendingRequest = Triple(endpointId, name, token)
+            status = "Nearby connection request from $name. Compare the displayed authentication token on both devices before accepting."
+          }
+        },
+        onConnectionState = { endpointId, connected, code ->
+          runOnUiThread {
+            status = if (connected) "Nearby link established with $endpointId. Verify the Pulsemesh identity fingerprint before exchanging sensitive data."
+              else "Nearby connection ended" + (code?.let { " (status $it)" } ?: "")
+          }
+        },
+        onPayload = { endpointId, _ ->
+          runOnUiThread { status = "Nearby payload received from $endpointId; payload is not trusted until Pulsemesh identity verification completes." }
+        },
+        onTransferUpdate = { endpointId, update ->
+          runOnUiThread { status = "Nearby transfer $endpointId: ${update.bytesTransferred} / ${update.totalBytes} bytes" }
+        },
+        onError = { message -> runOnUiThread { status = message } }
+      ).also { transport ->
+        val localName = "Pulsemesh-" + localPeerShortId().toUInt().toString(16)
+        transport.startAdvertising(localName)
+        transport.startDiscovery()
+      }
+
       peerExpiryJob?.cancel()
       peerExpiryJob = lifecycleScope.launch {
         while (true) {
@@ -1563,6 +1607,8 @@ class MainActivity : ComponentActivity() {
     wifiDirectController = null
     scanner?.stop()
     advertiser?.stop()
+    nearbyTransport?.close()
+    nearbyTransport = null
     peerExpiryJob?.cancel()
     peerExpiryJob = null
     super.onStop()
@@ -1575,6 +1621,8 @@ class MainActivity : ComponentActivity() {
     scanner = null
     advertiser?.close()
     advertiser = null
+    nearbyTransport?.close()
+    nearbyTransport = null
     peerExpiryJob?.cancel()
     CallSession.stopIfIdle(this)
     if (portalRunning) portal.close()
