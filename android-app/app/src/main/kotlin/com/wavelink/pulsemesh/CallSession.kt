@@ -269,7 +269,9 @@ object CallSession {
                     ?.hostAddress
             }
         }.getOrNull()
-        if (!routedAddress.isNullOrBlank()) return routedAddress
+        if (!routedAddress.isNullOrBlank() && isSameIpv4Subnet(peerHost, routedAddress)) {
+            return routedAddress
+        }
 
         // OEMs do not consistently name the Wi-Fi Direct interface "p2p*".
         // Match the remote peer's IPv4 subnet first, then prefer an interface whose
@@ -425,6 +427,21 @@ object CallSession {
             " ms • concealed " + metrics.concealedFrames +
             " • dropped " + (metrics.lateOrDuplicateDrops + metrics.overflowDrops)
     }
+
+    private fun isSameIpv4Subnet(peerHost: String, localHost: String): Boolean = runCatching {
+        val peer = java.net.InetAddress.getByName(peerHost) as? Inet4Address ?: return@runCatching false
+        val local = java.net.InetAddress.getByName(localHost) as? Inet4Address ?: return@runCatching false
+        val network = NetworkInterface.getByInetAddress(local) ?: return@runCatching false
+        network.interfaceAddresses.any { entry ->
+            val address = entry.address as? Inet4Address ?: return@any false
+            if (!address.address.contentEquals(local.address)) return@any false
+            val prefix = entry.networkPrefixLength.toInt().coerceIn(0, 32)
+            val mask = if (prefix == 0) 0 else (-1 shl (32 - prefix))
+            val localInt = java.nio.ByteBuffer.wrap(local.address).int
+            val peerInt = java.nio.ByteBuffer.wrap(peer.address).int
+            (localInt and mask) == (peerInt and mask)
+        }
+    }.getOrDefault(false)
 
     private const val PEER_STALE_AFTER_MS = 15_000L
     private const val PEER_EXPIRY_INTERVAL_MS = 5_000L
