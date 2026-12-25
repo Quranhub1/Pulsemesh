@@ -41,7 +41,9 @@ object CallSession {
         val status: String = "Voice idle",
         val incoming: IncomingCall? = null,
         val active: Boolean = false,
-        val callQuality: String = ""
+        val callQuality: String = "",
+        val speakerphone: Boolean = false,
+        val callVolumePercent: Int = 50
     )
 
     private val _state = MutableStateFlow(UiState())
@@ -49,7 +51,8 @@ object CallSession {
 
     private var manager: CallManager? = null
     private var appContext: Context? = null
-    private var outgoingRingtone: OutgoingCallRingtone? = null\n    @Volatile private var activeAudioSession: CallAudioSession? = null
+    private var outgoingRingtone: OutgoingCallRingtone? = null
+    @Volatile private var activeAudioSession: CallAudioSession? = null
     private var peerDiscovery: CallPeerDiscovery? = null
     private var peerExpiryExecutor: ScheduledExecutorService? = null
     private var peerExpiryTask: ScheduledFuture<*>? = null
@@ -83,6 +86,11 @@ object CallSession {
                     val audioSession = CallAudioSession(app, onError)
                     try {
                         audioSession.start()
+                        activeAudioSession = audioSession
+                        _state.update { it.copy(
+                            speakerphone = audioSession.isSpeakerphoneEnabled(),
+                            callVolumePercent = audioSession.callVolumePercent()
+                        ) }
                         var lastObservedVoicePackets = 0L
                         engine.startSecureCall(
                             host,
@@ -91,6 +99,7 @@ object CallSession {
                             udpPort,
                             onError = { error ->
                                 audioSession.close()
+                                if (activeAudioSession === audioSession) activeAudioSession = null
                                 if (error is java.io.IOException) {
                                     AdaptiveTransportRuntime.recordFailure(MeshTransport.WIFI_DIRECT)
                                 }
@@ -114,13 +123,34 @@ object CallSession {
                     } catch (error: Exception) {
                         runCatching { engine.stopCall() }
                         audioSession.close()
+                        if (activeAudioSession === audioSession) activeAudioSession = null
                         onError(error)
                         null
                     }
                 },
                 onState = { newState ->
                     when (newState) {
-                        CallState.Idle, is CallState.Connected, is CallState.Ended ->
+                        CallState.Idle, is CallState.Ended -> {
+                            outgoingRingtone?.stop()
+                            activeAudioSession = null
+                        }
+                        is CallState.Connected -> outgoingRingtone?.stop()
+                        is CallState.Ringing -> runCatching { outgoingRingtone?.start() }
+                    }
+                    _state.update {
+                        when (newState) {
+                            CallState.Idle -> UiState("Voice idle", null, false)
+                            is CallState.Ringing -> UiState("Calling ${newState.peerHost}...", null, true)
+                            is CallState.Connected -> UiState(
+                                "In call with ${newState.peerHost}", null, true,
+                                speakerphone = activeAudioSession?.isSpeakerphoneEnabled() ?: false,
+                                callVolumePercent = activeAudioSession?.callVolumePercent() ?: 50
+                            )
+                            is CallState.Ended -> UiState("Call ended: ${newState.reason}", null, false)
+                        }
+                    }
+                },
+                onIncoming = { incoming ->
                             outgoingRingtone?.stop()
                         is CallState.Ringing -> runCatching { outgoingRingtone?.start() }
                     }
@@ -354,6 +384,24 @@ object CallSession {
                     incoming = null
                 )
             }
+        }
+    }
+
+    fun setSpeakerphone(enabled: Boolean) {
+        val session = activeAudioSession ?: return
+        runCatching { session.setSpeakerphone(enabled) }.onSuccess {
+            _state.update { it.copy(speakerphone = session.isSpeakerphoneEnabled()) }
+        }.onFailure { error ->
+            _state.update { it.copy(status = "Audio route change failed: ${error.message ?: "unknown error"}") }
+        }
+    }
+
+    fun setCallVolume(percent: Int) {
+        val session = activeAudioSession ?: return
+        runCatching { session.setCallVolumePercent(percent) }.onSuccess {
+            _state.update { it.copy(callVolumePercent = session.callVolumePercent()) }
+        }.onFailure { error ->
+            _state.update { it.copy(status = "Call volume change failed: ${error.message ?: "unknown error"}") }
         }
     }
 
