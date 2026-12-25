@@ -11,9 +11,16 @@ class BlePeerAdvertisementTest {
         val expected = BlePeerAdvertisement(
             peerShortId = 0x12345678,
             capabilities = 0x800F,
-            batteryPercent = 87
+            batteryPercent = 87,
+            deviceName = "Akram Phone"
         )
         assertEquals(expected, BlePeerAdvertisement.fromBytes(expected.toBytes()))
+    }
+
+    @Test
+    fun readsLegacySevenByteAdvertisement() {
+        val legacy = BlePeerAdvertisement(0x12345678, 0x800F, 87).toBytes().copyOfRange(0, BlePeerAdvertisement.SIZE)
+        assertEquals(BlePeerAdvertisement(0x12345678, 0x800F, 87), BlePeerAdvertisement.fromBytes(legacy))
     }
 
     @Test
