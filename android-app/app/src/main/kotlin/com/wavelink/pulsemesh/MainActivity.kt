@@ -1048,7 +1048,7 @@ class MainActivity : ComponentActivity() {
   private fun requestWifiDirectPermissions(discover: Boolean = true, afterReady: (() -> Unit)? = null) {
     val required = if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES) else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
     val missing = required.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-    val action = { startWifiDirect(discover); afterReady?.invoke() }
+    val action: () -> Unit = { startWifiDirect(discover); afterReady?.invoke(); Unit }
     if (missing.isEmpty()) action()
     else {
       pendingWifiPermissionAction = action
