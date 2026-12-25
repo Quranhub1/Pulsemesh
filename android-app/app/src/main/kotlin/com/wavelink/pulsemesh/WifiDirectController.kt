@@ -32,7 +32,7 @@ class WifiDirectController(
     private var connectionPending = false
     private var pendingRetry: Runnable? = null
 
-    private val channelListener = WifiP2pManager.ChannelListener {
+    private val channelListener: WifiP2pManager.ChannelListener = WifiP2pManager.ChannelListener {
         if (!closed) {
             operationInFlight = false
             connectionPending = false
