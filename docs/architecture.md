@@ -114,3 +114,8 @@ tests for Wi-Fi Direct/BLE/voice hardware are still manual work.
   AES-GCM key, and the app portal serves them over TLS with a self-signed certificate, but a
   client that accepts the certificate (or bypasses the warning) shares the portal's trust
   decision; the token remains in the URL.
+
+
+## Multi-transport connectivity
+
+The app contains native BLE discovery, Wi-Fi Direct control, local TCP/IP paths, and an optional Google Play services Nearby Connections adapter. AdaptiveTransportPolicy ranks established links by traffic intent; SmartTransportCoordinator provides sticky route selection, ordered fallbacks, and failure quarantine. These are decision primitives, not a claim that every radio adapter is continuously connected or that an active call/socket can migrate without renegotiation. See [connectivity.md](connectivity.md) for the support matrix, failover contract, security requirements, and hardware test matrix. QUIC, WebRTC/TURN, Wi-Fi Aware, and USB networking are documented extension points and must not be exposed as active capabilities until their adapters and deployment dependencies are implemented and tested.
