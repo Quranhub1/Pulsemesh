@@ -267,6 +267,7 @@ fun PulsemeshNavigation(
                         when (page) {
                             "devices" -> {
                                 Text(wifiStatus)
+                                Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Button({ scanning = true; onDiscover() }, Modifier.fillMaxWidth()) { Text("Scan Bluetooth devices") }
                                 Button({ scanning = true; onDiscoverWifi() }, Modifier.fillMaxWidth()) { Text("Discover Wi-Fi Direct peers") }
                                 if (wifiGroupOwnerAddress.isNotBlank()) Text("Connected group owner: " + wifiGroupOwnerAddress)
@@ -306,6 +307,7 @@ fun PulsemeshNavigation(
                             }
                             "calls" -> {
                                 Text(callStatus)
+                                Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text("Wi-Fi Direct: " + if (wifiGroupOwnerAddress.isBlank()) "not connected" else wifiGroupOwnerAddress)
                                 Button(onCall, Modifier.fillMaxWidth(),
                                     enabled = !isWifiGroupOwner && wifiGroupOwnerAddress.isNotBlank() && selectedFingerprint.isNotBlank()) {
