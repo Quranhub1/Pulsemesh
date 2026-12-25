@@ -161,7 +161,12 @@ object CallSession {
                             callVolumePercent = 50
                         )
                     }
-                    ensureForeground(app)
+                    runCatching { ensureForeground(app) }.onFailure { error ->
+                        _state.update {
+                            it.copy(status = "Incoming call notification could not start: " +
+                                (error.message ?: error.javaClass.simpleName))
+                        }
+                    }
                 },
                 trustedFingerprintsForClient = {
                     // Read the registry for every incoming handshake so peers trusted after
