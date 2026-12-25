@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
@@ -48,7 +49,13 @@ class CallService : Service() {
                     stopSelf()
                     return START_NOT_STICKY
                 }
-                startForegroundCompat()
+                try {
+                    startForegroundCompat()
+                } catch (error: Exception) {
+                    CallSession.onForegroundStartFailed(error)
+                    stopSelf(startId)
+                    return START_NOT_STICKY
+                }
                 if (monitor == null) {
                     monitor = scope.launch {
                         while (isActive) {
@@ -89,7 +96,11 @@ class CallService : Service() {
             )
             .build()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification, 32)
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            )
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
