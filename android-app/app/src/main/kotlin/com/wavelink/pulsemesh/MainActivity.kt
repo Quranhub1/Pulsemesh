@@ -1383,7 +1383,15 @@ class MainActivity : ComponentActivity() {
         put(MediaStore.MediaColumns.RELATIVE_PATH, "Pulsemesh/")
         put(MediaStore.MediaColumns.IS_PENDING, 1)
       }
-      val uri = contentResolver.insert(MediaStore.Files.getContentUri("external"), values)
+      // Publish into the media-specific collection so music and video players index
+      // the received item immediately; other document types go into Downloads.
+      val collection = when {
+        mime.startsWith("audio/") -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        mime.startsWith("video/") -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        mime.startsWith("image/") -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        else -> MediaStore.Downloads.EXTERNAL_CONTENT_URI
+      }
+      val uri = contentResolver.insert(collection, values)
         ?: error("Android could not create the public Pulsemesh media entry")
       try {
         contentResolver.openOutputStream(uri, "w")?.use { output ->
