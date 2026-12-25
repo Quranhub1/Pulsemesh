@@ -77,6 +77,7 @@ object CallSession {
                     val audioSession = CallAudioSession(app, onError)
                     try {
                         audioSession.start()
+                        var lastObservedVoicePackets = 0L
                         engine.startSecureCall(
                             host,
                             shortId,
@@ -84,15 +85,19 @@ object CallSession {
                             udpPort,
                             onError = { error ->
                                 audioSession.close()
-                                AdaptiveTransportRuntime.recordFailure(MeshTransport.WIFI_DIRECT)
+                                if (error is java.io.IOException) {
+                                    AdaptiveTransportRuntime.recordFailure(MeshTransport.WIFI_DIRECT)
+                                }
                                 onError(error)
                             },
                             codec = codec,
                             onMetrics = { metrics ->
-                                // A live metrics callback proves that the local UDP media path is
-                                // still receiving and playing packets. Setup latency is measured
-                                // separately at call establishment.
-                                AdaptiveTransportRuntime.setAvailability(MeshTransport.WIFI_DIRECT, true)
+                                // Refresh route availability only when the receive counter advances;
+                                // a quiet player thread alone must not keep a dead network path healthy.
+                                if (metrics.receivedPackets > lastObservedVoicePackets) {
+                                    lastObservedVoicePackets = metrics.receivedPackets
+                                    AdaptiveTransportRuntime.setAvailability(MeshTransport.WIFI_DIRECT, true)
+                                }
                                 _state.update { current ->
                                     if (current.active) current.copy(callQuality = formatCallQuality(metrics))
                                     else current
