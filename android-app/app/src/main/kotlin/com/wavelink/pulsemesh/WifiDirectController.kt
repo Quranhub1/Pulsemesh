@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import android.net.wifi.p2p.WifiP2pConfig
 import android.net.wifi.p2p.WifiP2pDevice
 import android.net.wifi.p2p.WifiP2pInfo
+import android.net.wifi.p2p.WifiP2pGroup
 import android.net.wifi.p2p.WifiP2pManager
 import android.os.Build
 import android.os.Handler
@@ -18,6 +19,7 @@ class WifiDirectController(
     context: Context,
     private val onPeersChanged: (List<WifiP2pDevice>) -> Unit,
     private val onConnectionChanged: (WifiP2pInfo) -> Unit,
+    private val onGroupInfo: (WifiP2pGroup?) -> Unit,
     private val onStatus: (String) -> Unit
 ) : AutoCloseable {
     private val appContext = context.applicationContext
@@ -39,7 +41,7 @@ class WifiDirectController(
                     onStatus(if (enabled) "Wi-Fi Direct is enabled" else "Wi-Fi Direct is disabled")
                 }
                 WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION -> requestPeers()
-                WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION -> requestConnectionInfo()
+                WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION -> { requestConnectionInfo(); requestGroupInfo() }
                 WifiP2pManager.WIFI_P2P_THIS_DEVICE_CHANGED_ACTION -> Unit
             }
         }
@@ -67,6 +69,7 @@ class WifiDirectController(
         registered = true
         requestPeers()
         requestConnectionInfo()
+        requestGroupInfo()
     }
 
     @SuppressLint("MissingPermission")
@@ -115,6 +118,66 @@ class WifiDirectController(
                 }
             }
         })
+    }
+
+    @SuppressLint("MissingPermission")
+    fun createGroup() {
+        if (closed) return
+        val mgr = manager ?: return onStatus("Wi-Fi Direct is unavailable")
+        val ch = channel ?: return onStatus("Wi-Fi Direct is unavailable")
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            onStatus("Automatic QR pairing requires Android 10 or later; use Discover and Connect on this device")
+            return
+        }
+        if (operationInFlight) {
+            onStatus("Wi-Fi Direct is busy; wait for the current operation to finish")
+            return
+        }
+        operationInFlight = true
+        mgr.createGroup(ch, object : WifiP2pManager.ActionListener {
+            override fun onSuccess() {
+                operationInFlight = false
+                onStatus("Creating Wi-Fi Direct group…")
+                handler.postDelayed({ if (!closed) requestGroupInfo() }, 1_000L)
+                handler.postDelayed({ if (!closed) requestGroupInfo() }, 3_000L)
+            }
+            override fun onFailure(reason: Int) {
+                operationInFlight = false
+                onStatus("Could not create Wi-Fi Direct group (code $reason). Disconnect any existing group and retry.")
+            }
+        })
+    }
+
+    @SuppressLint("MissingPermission")
+    fun connectWithCredentials(networkName: String, passphrase: String) {
+        if (closed) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            onStatus("QR Wi-Fi pairing requires Android 10 or later")
+            return
+        }
+        if (networkName.length !in 1..32 || passphrase.length !in 8..63) {
+            onStatus("The Wi-Fi Direct pairing code has invalid credentials")
+            return
+        }
+        val mgr = manager ?: return onStatus("Wi-Fi Direct is unavailable")
+        val ch = channel ?: return onStatus("Wi-Fi Direct is unavailable")
+        if (operationInFlight) {
+            onStatus("Wi-Fi Direct is busy; wait for the current operation to finish")
+            return
+        }
+        val config = WifiP2pConfig.Builder()
+            .setNetworkName(networkName)
+            .setPassphrase(passphrase)
+            .build()
+        runConnect(mgr, ch, config, 0)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun requestGroupInfo() {
+        val mgr = manager ?: return
+        val ch = channel ?: return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        mgr.requestGroupInfo(ch) { group -> if (!closed) onGroupInfo(group) }
     }
 
     @SuppressLint("MissingPermission")
