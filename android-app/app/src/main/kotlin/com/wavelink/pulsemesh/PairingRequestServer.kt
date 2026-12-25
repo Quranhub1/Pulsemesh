@@ -6,6 +6,7 @@ import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.PrintWriter
+import java.io.OutputStreamWriter
 import java.net.ServerSocket
 import java.net.Socket
 import java.security.KeyFactory
@@ -69,7 +70,7 @@ class PairingRequestServer(
         socket.use { connection ->
             connection.soTimeout = REQUEST_TIMEOUT_MS
             val reader = BufferedReader(InputStreamReader(connection.getInputStream(), Charsets.UTF_8))
-            val writer = PrintWriter(connection.getOutputStream(), true, Charsets.UTF_8)
+            val writer = PrintWriter(OutputStreamWriter(connection.getOutputStream(), Charsets.UTF_8), true)
             val request = JSONObject(reader.readLineBounded())
             require(request.optInt("version") == VERSION) { "Unsupported pairing protocol" }
             val requesterName = cleanName(request.getString("name"))
@@ -134,7 +135,8 @@ class PairingRequestServer(
             host: String,
             localName: String,
             identity: KeyPair,
-            expectedFingerprint: String
+            expectedFingerprint: String,
+            pairingPort: Int = PORT
         ): String {
             val nonce = ByteArray(NONCE_BYTES).also(java.security.SecureRandom()::nextBytes)
             val publicBytes = identity.public.encoded
@@ -142,9 +144,9 @@ class PairingRequestServer(
             val safeName = cleanName(localName)
             val signature = sign(identity, requestPayload(localFingerprint, safeName, nonce))
             Socket().use { socket ->
-                socket.connect(java.net.InetSocketAddress(host, PORT), 5000)
+                socket.connect(java.net.InetSocketAddress(host, pairingPort), 5000)
                 socket.soTimeout = REQUEST_TIMEOUT_MS
-                val writer = PrintWriter(socket.getOutputStream(), true, Charsets.UTF_8)
+                val writer = PrintWriter(OutputStreamWriter(socket.getOutputStream(), Charsets.UTF_8), true)
                 val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.UTF_8))
                 writer.println(JSONObject()
                     .put("version", VERSION)
