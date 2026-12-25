@@ -1155,6 +1155,7 @@ class MainActivity : ComponentActivity() {
         this,
         onPeersChanged = { peers -> runOnUiThread { wifiPeers.clear(); wifiPeers.addAll(peers) } },
         onConnectionChanged = { info: WifiP2pInfo -> runOnUiThread {
+          AdaptiveTransportRuntime.setAvailability(MeshTransport.WIFI_DIRECT, info.groupFormed)
           wifiGroupOwnerAddress = if (info.groupFormed) info.groupOwnerAddress?.hostAddress.orEmpty() else ""
           isWifiGroupOwner = info.groupFormed && info.isGroupOwner
           if (info.groupFormed) {
@@ -1184,6 +1185,7 @@ class MainActivity : ComponentActivity() {
               message.contains("timed out", ignoreCase = true) ||
               message.contains("remains busy", ignoreCase = true)) {
             wifiConnectionPending = false
+            AdaptiveTransportRuntime.recordFailure(MeshTransport.WIFI_DIRECT)
           }
           wifiStatus = message
         } }
@@ -1805,7 +1807,7 @@ class MainActivity : ComponentActivity() {
           if (index >= 0) discovered[index] = peer else discovered.add(peer)
           status = "Discovering • " + discovered.size + " device(s) found"
         }
-      }, onScanError = { code -> runOnUiThread { status = "BLE scan failed (code " + code + ")" } }).also { it.start() }
+      }, onScanError = { code -> runOnUiThread { AdaptiveTransportRuntime.setAvailability(MeshTransport.BLE, false); status = "BLE scan failed (code " + code + ")" } }).also { it.start(); AdaptiveTransportRuntime.setAvailability(MeshTransport.BLE, true) }
 
       peerExpiryJob?.cancel()
       peerExpiryJob = lifecycleScope.launch {
@@ -1947,6 +1949,8 @@ class MainActivity : ComponentActivity() {
     wifiDirectController = null
     scanner?.stop()
     advertiser?.stop()
+    AdaptiveTransportRuntime.setAvailability(MeshTransport.BLE, false)
+    AdaptiveTransportRuntime.setAvailability(MeshTransport.WIFI_DIRECT, false)
     peerExpiryJob?.cancel()
     peerExpiryJob = null
     super.onStop()
@@ -1959,6 +1963,8 @@ class MainActivity : ComponentActivity() {
     wifiDirectController?.close()
     wifiDirectController = null
     scanner?.stop()
+    AdaptiveTransportRuntime.setAvailability(MeshTransport.BLE, false)
+    AdaptiveTransportRuntime.setAvailability(MeshTransport.WIFI_DIRECT, false)
     scanner = null
     advertiser?.close()
     advertiser = null

@@ -34,6 +34,9 @@ class NearbyConnectionsTransport(
     private val client = Nearby.getConnectionsClient(context.applicationContext)
     private val serviceId = context.applicationContext.packageName
     private val strategy = Strategy.P2P_CLUSTER
+    private val connectionStartedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val connectionLatencyMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val transferStartedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
     @Volatile private var closed = false
 
     private val payloadCallback = object : PayloadCallback() {
@@ -42,30 +45,60 @@ class NearbyConnectionsTransport(
         }
 
         override fun onPayloadTransferUpdate(endpointId: String, update: PayloadTransferUpdate) {
-            if (!closed) onTransferUpdate(endpointId, update)
+            if (!closed) {
+                when (update.status) {
+                    PayloadTransferUpdate.Status.IN_PROGRESS -> transferStartedAt.putIfAbsent(endpointId, System.nanoTime())
+                    PayloadTransferUpdate.Status.SUCCESS -> {
+                        val started = transferStartedAt.remove(endpointId) ?: System.nanoTime()
+                        val elapsedMs = ((System.nanoTime() - started).coerceAtLeast(1L) / 1_000_000L).coerceAtLeast(1L)
+                        AdaptiveTransportRuntime.recordSuccess(MeshTransport.NEARBY, connectionLatencyMs[endpointId] ?: 500L, update.totalBytes.coerceAtLeast(1L), elapsedMs)
+                    }
+                    PayloadTransferUpdate.Status.FAILURE -> {
+                        transferStartedAt.remove(endpointId)
+                        AdaptiveTransportRuntime.recordFailure(MeshTransport.NEARBY)
+                    }
+                }
+                onTransferUpdate(endpointId, update)
+            }
         }
     }
 
     private val lifecycleCallback = object : ConnectionLifecycleCallback() {
         override fun onConnectionInitiated(endpointId: String, info: ConnectionInfo) {
-            if (!closed) onConnectionRequest(endpointId, info.endpointName, info.authenticationToken)
+            if (!closed) {
+                connectionStartedAt[endpointId] = System.nanoTime()
+                onConnectionRequest(endpointId, info.endpointName, info.authenticationToken)
+            }
         }
 
         override fun onConnectionResult(endpointId: String, resolution: ConnectionResolution) {
             if (!closed) {
                 val status = resolution.status
+                val started = connectionStartedAt.remove(endpointId)
+                if (status.isSuccess) {
+                    started?.let { connectionLatencyMs[endpointId] = ((System.nanoTime() - it).coerceAtLeast(0L) / 1_000_000L) }
+                    AdaptiveTransportRuntime.setAvailability(MeshTransport.NEARBY, true)
+                } else AdaptiveTransportRuntime.recordFailure(MeshTransport.NEARBY)
                 onConnectionState(endpointId, status.isSuccess, status.statusCode)
             }
         }
 
         override fun onDisconnected(endpointId: String) {
-            if (!closed) onConnectionState(endpointId, false, null)
+            if (!closed) {
+                connectionLatencyMs.remove(endpointId)
+                transferStartedAt.remove(endpointId)
+                AdaptiveTransportRuntime.setAvailability(MeshTransport.NEARBY, false)
+                onConnectionState(endpointId, false, null)
+            }
         }
     }
 
     private val discoveryCallback = object : EndpointDiscoveryCallback() {
         override fun onEndpointFound(endpointId: String, info: com.google.android.gms.nearby.connection.DiscoveredEndpointInfo) {
-            if (!closed) onEndpointFound(endpointId, info.endpointName)
+            if (!closed) {
+                AdaptiveTransportRuntime.setAvailability(MeshTransport.NEARBY, true)
+                onEndpointFound(endpointId, info.endpointName)
+            }
         }
 
         override fun onEndpointLost(endpointId: String) {
@@ -80,7 +113,14 @@ class NearbyConnectionsTransport(
             serviceId,
             lifecycleCallback,
             AdvertisingOptions.Builder().setStrategy(strategy).build()
-        ).addOnFailureListener { error -> if (!closed) onError("Nearby advertising failed: ${error.message}") }
+        ).addOnSuccessListener {
+            if (!closed) AdaptiveTransportRuntime.setAvailability(MeshTransport.NEARBY, true)
+        }.addOnFailureListener { error ->
+            if (!closed) {
+                AdaptiveTransportRuntime.recordFailure(MeshTransport.NEARBY)
+                onError("Nearby advertising failed: ${error.message}")
+            }
+        }
     }
 
     fun startDiscovery() {
@@ -89,20 +129,39 @@ class NearbyConnectionsTransport(
             serviceId,
             discoveryCallback,
             DiscoveryOptions.Builder().setStrategy(strategy).build()
-        ).addOnFailureListener { error -> if (!closed) onError("Nearby discovery failed: ${error.message}") }
+        ).addOnSuccessListener {
+            if (!closed) AdaptiveTransportRuntime.setAvailability(MeshTransport.NEARBY, true)
+        }.addOnFailureListener { error ->
+            if (!closed) {
+                AdaptiveTransportRuntime.recordFailure(MeshTransport.NEARBY)
+                onError("Nearby discovery failed: ${error.message}")
+            }
+        }
     }
 
     fun requestConnection(deviceName: String, endpointId: String) {
         checkOpen()
+        connectionStartedAt[endpointId] = System.nanoTime()
         client.requestConnection(deviceName.take(32), endpointId, lifecycleCallback)
-            .addOnFailureListener { error -> if (!closed) onError("Nearby connection request failed: ${error.message}") }
+            .addOnFailureListener { error ->
+                if (!closed) {
+                    connectionStartedAt.remove(endpointId)
+                    AdaptiveTransportRuntime.recordFailure(MeshTransport.NEARBY)
+                    onError("Nearby connection request failed: ${error.message}")
+                }
+            }
     }
 
     /** Call only after showing the user the authentication token and obtaining consent. */
     fun acceptConnection(endpointId: String) {
         checkOpen()
         client.acceptConnection(endpointId, payloadCallback)
-            .addOnFailureListener { error -> if (!closed) onError("Nearby connection acceptance failed: ${error.message}") }
+            .addOnFailureListener { error ->
+                if (!closed) {
+                    AdaptiveTransportRuntime.recordFailure(MeshTransport.NEARBY)
+                    onError("Nearby connection acceptance failed: ${error.message}")
+                }
+            }
     }
 
     fun rejectConnection(endpointId: String) {
@@ -136,7 +195,13 @@ class NearbyConnectionsTransport(
     }
 
     fun disconnectAll() {
-        if (!closed) client.stopAllEndpoints()
+        if (!closed) {
+            client.stopAllEndpoints()
+            connectionStartedAt.clear()
+            connectionLatencyMs.clear()
+            transferStartedAt.clear()
+            AdaptiveTransportRuntime.setAvailability(MeshTransport.NEARBY, false)
+        }
     }
 
     private fun checkOpen() = check(!closed) { "Nearby transport is closed" }
@@ -149,5 +214,9 @@ class NearbyConnectionsTransport(
         client.stopDiscovery()
         client.stopAdvertising()
         client.stopAllEndpoints()
+        connectionStartedAt.clear()
+        connectionLatencyMs.clear()
+        transferStartedAt.clear()
+        AdaptiveTransportRuntime.setAvailability(MeshTransport.NEARBY, false)
     }
 }
