@@ -1545,13 +1545,16 @@ class MainActivity : ComponentActivity() {
   private fun startVoiceCall() {
     val host = wifiGroupOwnerAddress
     val fingerprint = trustedPeerFingerprint
-    val localIp = LocalNetworkIp.first()
-    if (host.isBlank() || isWifiGroupOwner || fingerprint.isBlank()) {
-      status = "Connect as a client and select a trusted peer first"
+    if (host.isBlank()) {
+      status = "Voice call unavailable: this device has not joined a Wi-Fi Direct group"
       return
     }
-    if (localIp == null) {
-      status = "No local LAN IPv4 address is available for voice"
+    if (isWifiGroupOwner) {
+      status = "Open Calls on the connected client device to call this group owner"
+      return
+    }
+    if (fingerprint.isBlank()) {
+      status = "Select and verify the group owner's fingerprint before calling"
       return
     }
     requireNotificationPermission {
