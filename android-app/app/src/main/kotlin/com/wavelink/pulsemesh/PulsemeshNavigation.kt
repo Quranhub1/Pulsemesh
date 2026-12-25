@@ -25,6 +25,7 @@ import java.util.Locale
 import kotlin.math.absoluteValue
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.roundToInt
 
 /** Compact peer model used by the discovery destination. */
 data class PulsemeshPeerUiItem(
