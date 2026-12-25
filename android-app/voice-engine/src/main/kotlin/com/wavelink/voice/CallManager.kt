@@ -266,6 +266,9 @@ class CallManager(
     fun acceptIncoming(call: IncomingCall, udpPort: Int): Boolean {
         if (!pendingIncoming.compareAndSet(call, null)) {
             runCatching { call.channel.close() }
+            onError(IllegalStateException(
+                "Incoming invitation expired or was replaced before it could be accepted"
+            ))
             onState(CallState.Ended(call.callId, "invitation expired or no longer pending"))
             return false
         }
@@ -308,7 +311,7 @@ class CallManager(
             createdAtMs = System.currentTimeMillis()
         )
         if (!sendSafely(call.channel, accept)) {
-            endIt(activeCall, "accept failed")
+            endIt(activeCall, "accept signal could not be delivered")
             return false
         }
         onState(CallState.Connected(call.callId, call.senderShortId, call.senderIp))
