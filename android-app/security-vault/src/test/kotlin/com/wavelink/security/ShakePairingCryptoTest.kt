@@ -84,12 +84,16 @@ class ShakePairingCryptoTest {
             identity.private, identity.public, ephemeral.publicKeyEncoded,
             nonce, peerId, commitment, false
         )
-        val modified = ShakePairingCrypto.decode(hello.encode()).let {
-            ShakePairingCrypto.createHello(
-                identity.private, identity.public, it.ephemeralPublicKey,
-                it.nonce, it.peerId, bytes(32), false
-            )
-        }
+        val modifiedBytes = hello.encode()
+        // Locate the commitment after the two length-prefixed keys and fixed nonce/peer ID.
+        val input = java.nio.ByteBuffer.wrap(modifiedBytes)
+        input.position(2)
+        val identityLength = input.short.toInt() and 0xffff
+        input.position(input.position() + identityLength)
+        val ephemeralLength = input.short.toInt() and 0xffff
+        input.position(input.position() + ephemeralLength + 32 + 16)
+        modifiedBytes[input.position()] = (modifiedBytes[input.position()].toInt() xor 1).toByte()
+        val modified = ShakePairingCrypto.decode(modifiedBytes)
         assertThrows(IllegalArgumentException::class.java) {
             ShakePairingCrypto.verifyHello(
                 modified, ShakePairingCrypto.fingerprint(identity.public.encoded), false
