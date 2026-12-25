@@ -138,4 +138,7 @@ A robust pairing sequence is therefore: (1) deliberate shake on the initiating d
 - [ ] Investigate HaLow, 60 GHz and USB4 adapters with concrete supported hardware before enabling their catalog entries for route selection.
 - [ ] Add APRS only as an optional region-compliant integration with explicit licensing guidance.
 
+
+The Android app also includes `AndroidTransportCapabilityProbe`, which checks platform support for BLE Coded PHY, Wi-Fi Aware availability, UWB feature presence, NFC enabled state, USB host, camera and microphone. These are local device capability checks only: they do not establish a peer connection or claim external LoRa, HaLow, APRS, 60 GHz or USB4 networking hardware is attached. External radio adapters must register themselves after a successful protocol-specific handshake.
+
 The catalog and planner are software foundations. The external radio adapters, Android platform APIs, physical hardware and end-to-end transfer flows above are not represented as implemented until separately delivered and validated.
