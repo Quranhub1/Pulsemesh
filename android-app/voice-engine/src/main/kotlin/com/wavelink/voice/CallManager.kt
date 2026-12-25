@@ -152,6 +152,10 @@ class CallManager(
                 return@Thread
             }
 
+            // Signal the caller UI that the peer has been invited. This is the precise
+            // point to start local ringback audio; no ringtone is sent over the voice stream.
+            onState(CallState.Ringing(callId, peerShortId, peerHost))
+
             val deadline = System.currentTimeMillis() + timeoutMs
             var accept: CallSignal? = null
             while (System.currentTimeMillis() < deadline) {
