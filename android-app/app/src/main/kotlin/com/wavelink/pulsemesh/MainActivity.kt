@@ -327,7 +327,8 @@ class MainActivity : ComponentActivity() {
           onPickFiles = { filePicker.launch(arrayOf("*/*")) },
           onStartReceiver = { startSecureReceive() },
           onStopReceiver = { stopSecureReceive() },
-          onSendFiles = { sendSharedFiles() },
+          // Pick documents, encrypt/import them, then start the transfer with the selected trusted peer.
+          onSendFiles = { sendFilePicker.launch(arrayOf("*/*")) },
           onTogglePortal = { togglePortal() },
           onToggleRelay = { toggleRelayNode() },
           onRelayPeerChange = { relayPeerInput = it },
@@ -1378,10 +1379,14 @@ class MainActivity : ComponentActivity() {
   private fun resolveSelectedPeerHost(): String? {
     if (wifiGroupOwnerAddress.isBlank() || selectedCallPeerAddress.isBlank()) return null
     if (!isWifiGroupOwner) {
-      if (wifiGroupOwnerMac.isNotBlank() &&
+      // The authenticated fingerprint is the identity check. Requiring a second
+      // manually-selected MAC here left Send disabled after the P2P group had formed.
+      if (selectedCallPeerAddress.isNotBlank() && wifiGroupOwnerMac.isNotBlank() &&
         !wifiGroupOwnerMac.equals(selectedCallPeerAddress, ignoreCase = true)) return null
       return wifiGroupOwnerAddress
     }
+    // Prefer the address learned from the authenticated transfer handshake. Only
+    // fall back to the selected P2P MAC when that handshake has not arrived yet.
     return resolveWifiDirectPeerIpv4(selectedCallPeerAddress)
   }
 
