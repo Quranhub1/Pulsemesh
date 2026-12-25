@@ -61,9 +61,15 @@ class CallSignalTest {
         assertThrows { CallSignal.decode(signal(CallSignalType.INVITE, "10.8.0.2", 70_000).encode()) }
         assertThrows {
             CallSignal.decode(
-                signal(CallSignalType.INVITE, "10.8.0.2", 48111, codecId = 2).encode()
+                signal(CallSignalType.INVITE, "10.8.0.2", 48111, codecId = 3).encode()
             )
         }
+    }
+
+    @Test
+    fun opusCodecSignalRoundTrips() {
+        val opusInvite = signal(CallSignalType.INVITE, "10.8.0.2", 48111, codecId = 2)
+        assertEquals(opusInvite, CallSignal.decode(opusInvite.encode()))
     }
 
     private fun assertThrows(block: () -> Unit) {
