@@ -10,6 +10,8 @@ import android.net.Uri
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
 import android.net.wifi.p2p.WifiP2pDevice
 import android.net.wifi.p2p.WifiP2pInfo
 import android.net.wifi.p2p.WifiP2pGroup
@@ -1444,40 +1446,50 @@ class MainActivity : ComponentActivity() {
         }
       }, onScanError = { code -> runOnUiThread { status = "BLE scan failed (code " + code + ")" } }).also { it.start() }
 
-      nearbyTransport?.close()
-      nearbyEndpoints.clear()
-      nearbyTransport = NearbyConnectionsTransport(
-        context = this,
-        onEndpointFound = { endpointId, name ->
-          runOnUiThread {
-            val index = nearbyEndpoints.indexOfFirst { it.first == endpointId }
-            if (index >= 0) nearbyEndpoints[index] = endpointId to name else nearbyEndpoints.add(endpointId to name)
+      if (GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(this) == ConnectionResult.SUCCESS) {
+        runCatching {
+          nearbyTransport?.close()
+          nearbyEndpoints.clear()
+          nearbyTransport = NearbyConnectionsTransport(
+            context = this,
+            onEndpointFound = { endpointId, name ->
+              runOnUiThread {
+                val index = nearbyEndpoints.indexOfFirst { it.first == endpointId }
+                if (index >= 0) nearbyEndpoints[index] = endpointId to name else nearbyEndpoints.add(endpointId to name)
+              }
+            },
+            onEndpointLost = { endpointId -> runOnUiThread { nearbyEndpoints.removeAll { it.first == endpointId } } },
+            onConnectionRequest = { endpointId, name, token ->
+              runOnUiThread {
+                nearbyPendingRequest = Triple(endpointId, name, token)
+                status = "Nearby connection request from $name. Compare the displayed authentication token on both devices before accepting."
+              }
+            },
+            onConnectionState = { endpointId, connected, code ->
+              runOnUiThread {
+                status = if (connected) "Nearby link established with $endpointId. Verify the Pulsemesh identity fingerprint before exchanging sensitive data."
+                  else "Nearby connection ended" + (code?.let { " (status $it)" } ?: "")
+              }
+            },
+            onPayload = { endpointId, _ ->
+              runOnUiThread { status = "Nearby payload received from $endpointId; payload is not trusted until Pulsemesh identity verification completes." }
+            },
+            onTransferUpdate = { endpointId, update ->
+              runOnUiThread { status = "Nearby transfer $endpointId: ${update.bytesTransferred} / ${update.totalBytes} bytes" }
+            },
+            onError = { message -> runOnUiThread { status = message } }
+          ).also { transport ->
+            val localName = "Pulsemesh-" + localPeerShortId().toUInt().toString(16)
+            transport.startAdvertising(localName)
+            transport.startDiscovery()
           }
-        },
-        onEndpointLost = { endpointId -> runOnUiThread { nearbyEndpoints.removeAll { it.first == endpointId } } },
-        onConnectionRequest = { endpointId, name, token ->
-          runOnUiThread {
-            nearbyPendingRequest = Triple(endpointId, name, token)
-            status = "Nearby connection request from $name. Compare the displayed authentication token on both devices before accepting."
-          }
-        },
-        onConnectionState = { endpointId, connected, code ->
-          runOnUiThread {
-            status = if (connected) "Nearby link established with $endpointId. Verify the Pulsemesh identity fingerprint before exchanging sensitive data."
-              else "Nearby connection ended" + (code?.let { " (status $it)" } ?: "")
-          }
-        },
-        onPayload = { endpointId, _ ->
-          runOnUiThread { status = "Nearby payload received from $endpointId; payload is not trusted until Pulsemesh identity verification completes." }
-        },
-        onTransferUpdate = { endpointId, update ->
-          runOnUiThread { status = "Nearby transfer $endpointId: ${update.bytesTransferred} / ${update.totalBytes} bytes" }
-        },
-        onError = { message -> runOnUiThread { status = message } }
-      ).also { transport ->
-        val localName = "Pulsemesh-" + localPeerShortId().toUInt().toString(16)
-        transport.startAdvertising(localName)
-        transport.startDiscovery()
+        }.onFailure { error ->
+          nearbyTransport?.close()
+          nearbyTransport = null
+          status = "Nearby Connections unavailable; BLE and Wi-Fi Direct remain available: ${error.message ?: "Google Play services error"}"
+        }
+      } else {
+        status = "Google Play services unavailable; using native BLE and Wi-Fi Direct discovery"
       }
 
       peerExpiryJob?.cancel()
