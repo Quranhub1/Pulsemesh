@@ -19,6 +19,8 @@ import java.util.Base64
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.Semaphore
+import java.util.concurrent.ConcurrentHashMap
 
 data class IncomingPairingRequest(
     val deviceName: String,
@@ -38,6 +40,8 @@ class PairingRequestServer(
 ) : AutoCloseable {
     private val app = context.applicationContext
     private val running = AtomicBoolean(false)
+    private val requestSlots = Semaphore(2)
+    private val seenNonces = ConcurrentHashMap<String, Long>()
     @Volatile private var server: ServerSocket? = null
     @Volatile private var worker: Thread? = null
 
@@ -51,9 +55,15 @@ class PairingRequestServer(
                     while (running.get()) {
                         try {
                             val socket = listener.accept()
-                            Thread({ handle(socket) }, "pulsemesh-pairing-request").apply {
-                                isDaemon = true
-                                start()
+                            if (requestSlots.tryAcquire()) {
+                                Thread({
+                                    try { handle(socket) } finally { requestSlots.release() }
+                                }, "pulsemesh-pairing-request").apply {
+                                    isDaemon = true
+                                    start()
+                                }
+                            } else {
+                                runCatching { socket.close() }
                             }
                         } catch (_: java.net.SocketTimeoutException) { }
                     }
@@ -82,6 +92,10 @@ class PairingRequestServer(
             }
             val nonce = Base64.getUrlDecoder().decode(request.getString("nonce"))
             require(nonce.size == NONCE_BYTES) { "Invalid pairing challenge" }
+            val nonceId = Base64.getUrlEncoder().withoutPadding().encodeToString(nonce)
+            val now = System.currentTimeMillis()
+            seenNonces.entries.removeAll { now - it.value > NONCE_REPLAY_WINDOW_MS }
+            require(seenNonces.putIfAbsent(nonceId, now) == null) { "Pairing request was already used" }
             require(verify(requesterKey, requestPayload(requesterFingerprint, requesterName, nonce),
                 Base64.getUrlDecoder().decode(request.getString("signature")))) {
                 "Invalid pairing request signature"
@@ -129,6 +143,7 @@ class PairingRequestServer(
         private const val NONCE_BYTES = 32
         private const val REQUEST_TIMEOUT_MS = 65_000
         private const val USER_CONFIRM_TIMEOUT_MS = 60_000L
+        private const val NONCE_REPLAY_WINDOW_MS = 10 * 60 * 1000L
         private const val DOMAIN = "Pulsemesh first-contact pairing v1"
 
         fun requestPairing(
