@@ -149,7 +149,8 @@ class MainActivity : ComponentActivity() {
   }
 
   private val permissionRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
-    if (grants.values.all { it }) startBleScan() else status = "Bluetooth permissions were not granted"
+    val bluetoothGranted = grants.filterKeys { it != Manifest.permission.NEARBY_WIFI_DEVICES }.values.all { it }
+    if (bluetoothGranted) startBleScan() else status = "Bluetooth permissions were not granted; native Wi-Fi Direct remains available"
   }
   private val wifiPermissionRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
     if (grants.values.all { it }) { startWifiDirect(); pendingWifiPermissionAction?.invoke() } else wifiStatus = "Nearby Wi-Fi permission was not granted"
@@ -1446,7 +1447,9 @@ class MainActivity : ComponentActivity() {
         }
       }, onScanError = { code -> runOnUiThread { status = "BLE scan failed (code " + code + ")" } }).also { it.start() }
 
-      if (GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(this) == ConnectionResult.SUCCESS) {
+      if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES) != PackageManager.PERMISSION_GRANTED) {
+        status = "BLE is active; Nearby Connections needs Nearby devices permission"
+      } else if (GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(this) == ConnectionResult.SUCCESS) {
         runCatching {
           nearbyTransport?.close()
           nearbyEndpoints.clear()
@@ -1544,19 +1547,14 @@ class MainActivity : ComponentActivity() {
   }
 
   private fun hasBluetoothPermissions(): Boolean {
-    val required = when {
-      Build.VERSION.SDK_INT >= 33 -> arrayOf(
-        Manifest.permission.BLUETOOTH_SCAN,
-        Manifest.permission.BLUETOOTH_CONNECT,
-        Manifest.permission.BLUETOOTH_ADVERTISE,
-        Manifest.permission.NEARBY_WIFI_DEVICES
-      )
-      Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> arrayOf(
+    val required = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      arrayOf(
         Manifest.permission.BLUETOOTH_SCAN,
         Manifest.permission.BLUETOOTH_CONNECT,
         Manifest.permission.BLUETOOTH_ADVERTISE
       )
-      else -> arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+    } else {
+      arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
     }
     return required.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
   }
