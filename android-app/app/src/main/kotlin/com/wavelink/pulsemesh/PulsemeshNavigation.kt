@@ -327,7 +327,7 @@ fun PulsemeshNavigation(
                                         Card(colors = CardDefaults.cardColors(containerColor = if (selectedCallPeerFingerprint.equals(peer.fingerprint, true)) Color(0xFF164B45) else Color(0xFF122743))) {
                                             Row(Modifier.fillMaxWidth().clickable { onSelectCallPeer(peer.fingerprint) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                                 Column(Modifier.weight(1f)) {
-                                                    Text(peer.label, fontWeight = FontWeight.SemiBold)
+                                                    Text(trustedPeers.firstOrNull { it.first.equals(peer.fingerprint, ignoreCase = true) }?.second ?: peer.label, fontWeight = FontWeight.SemiBold)
                                                     Text(peer.host + ":" + peer.signalPort, style = MaterialTheme.typography.bodySmall)
                                                     Text(if (trusted) "Verified device" else "Not trusted — verify fingerprint first", style = MaterialTheme.typography.labelSmall, color = if (trusted) Color(0xFF65E7D2) else MaterialTheme.colorScheme.error)
                                                     Text(peer.fingerprint, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
