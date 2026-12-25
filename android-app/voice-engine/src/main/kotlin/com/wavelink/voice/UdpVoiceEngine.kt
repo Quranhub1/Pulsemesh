@@ -63,12 +63,14 @@ class UdpVoiceEngine(
         onError: (Exception) -> Unit = {},
         codec: AudioCodec = PcmCodec(),
         jitterPlayoutMs: Long = 60,
-        jitterCapacity: Int = 32
+        jitterCapacity: Int = 32,
+        onMetrics: (JitterBufferStats) -> Unit = {}
     ) {
         startCallInternal(
             peerHost, peerShortId, udpPort, maxHops, onLocalHopExceeded, onError,
             secureSession = null, codec = codec,
-            jitterPlayoutMs = jitterPlayoutMs, jitterCapacity = jitterCapacity
+            jitterPlayoutMs = jitterPlayoutMs, jitterCapacity = jitterCapacity,
+            onMetrics = onMetrics
         )
     }
 
@@ -85,12 +87,14 @@ class UdpVoiceEngine(
         onError: (Exception) -> Unit = {},
         codec: AudioCodec = PcmCodec(),
         jitterPlayoutMs: Long = 60,
-        jitterCapacity: Int = 32
+        jitterCapacity: Int = 32,
+        onMetrics: (JitterBufferStats) -> Unit = {}
     ) {
         startCallInternal(
             peerHost, peerShortId, udpPort, maxHops, onLocalHopExceeded, onError,
             secureSession = secureSession, codec = codec,
-            jitterPlayoutMs = jitterPlayoutMs, jitterCapacity = jitterCapacity
+            jitterPlayoutMs = jitterPlayoutMs, jitterCapacity = jitterCapacity,
+            onMetrics = onMetrics
         )
     }
 
@@ -105,7 +109,8 @@ class UdpVoiceEngine(
         secureSession: EphemeralSecureSession?,
         codec: AudioCodec,
         jitterPlayoutMs: Long,
-        jitterCapacity: Int
+        jitterCapacity: Int,
+        onMetrics: (JitterBufferStats) -> Unit
     ) {
         if (maxHops !in 1..MeshProtocol.MAX_LIVE_VOICE_HOPS) {
             onLocalHopExceeded()
@@ -315,8 +320,14 @@ class UdpVoiceEngine(
             playerThread = Thread({
                 try {
                     activePlayer.play()
+                    var lastMetricsAtMs = 0L
                     while (running.get() && !Thread.currentThread().isInterrupted) {
-                        val frame = jitter.poll(System.currentTimeMillis())
+                        val nowMs = System.currentTimeMillis()
+                        if (nowMs - lastMetricsAtMs >= METRICS_INTERVAL_MS) {
+                            runCatching { onMetrics(jitter.stats()) }
+                            lastMetricsAtMs = nowMs
+                        }
+                        val frame = jitter.poll(nowMs)
                         if (frame == null) {
                             Thread.sleep(5)
                             continue
@@ -393,5 +404,6 @@ class UdpVoiceEngine(
         private val channelConfigOut = AudioFormat.CHANNEL_OUT_MONO
         private val audioFormat = AudioFormat.ENCODING_PCM_16BIT
         private const val SECURE_PACKET_OVERHEAD_BYTES: Int = 24
+        private const val METRICS_INTERVAL_MS: Long = 1_000L
     }
 }
