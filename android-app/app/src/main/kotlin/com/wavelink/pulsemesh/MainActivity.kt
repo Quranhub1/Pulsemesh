@@ -119,7 +119,9 @@ class MainActivity : ComponentActivity() {
   private var advertiser: BlePeerAdvertiser? = null
   private var discoveryRequested = false
   private var peerExpiryJob: Job? = null
-  private val sharedDirectory by lazy { File(filesDir, "shared").apply { mkdirs() } }
+  // All received and locally shared files live in one dedicated app-internal folder.
+  // This is private to Pulsemesh (not the public Downloads directory).
+  private val sharedDirectory by lazy { File(filesDir, "Pulsemesh").apply { mkdirs() } }
   private val sharedFileCipher by lazy { AndroidKeystoreSharedFileCipher() }
   // Bind to all interfaces: the first IPv4 address can change when Wi-Fi/Wi-Fi Direct
   // comes up after this Activity is created. The portal is local-network-only and bearer-token
