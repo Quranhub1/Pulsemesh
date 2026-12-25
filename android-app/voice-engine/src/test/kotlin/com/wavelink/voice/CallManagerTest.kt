@@ -301,6 +301,73 @@ class CallManagerTest {
         }
     }
 
+
+    @Test
+    fun incomingCallCanBeAcceptedAfterUserTakesTimeToAnswer() {
+        val (callerIdentity, calleeIdentity) = keys()
+        val callerFingerprint = AuthenticatedPeerHandshake.fingerprint(callerIdentity.public)
+        val calleeFingerprint = AuthenticatedPeerHandshake.fingerprint(calleeIdentity.public)
+        val calleeSignalPort = freePort()
+        val callerSignalPort = freePort()
+        val incomingRef = AtomicReference<IncomingCall?>()
+        val incomingReceived = CountDownLatch(1)
+        val callerConnected = CountDownLatch(1)
+        val calleeConnected = CountDownLatch(1)
+        val callerError = AtomicReference<Exception?>()
+        val calleeError = AtomicReference<Exception?>()
+
+        lateinit var calleeManager: CallManager
+        calleeManager = CallManager(
+            localShortId = 200,
+            signalPort = calleeSignalPort,
+            identityPrivateKey = calleeIdentity.private,
+            identityPublicKey = calleeIdentity.public,
+            trustedFingerprintForClient = { callerFingerprint },
+            createVoiceCall = { _, _, _, _, _, _, _ -> object : VoiceCallHandle { override fun stop() {} } },
+            onState = { if (it is CallState.Connected) calleeConnected.countDown() },
+            onIncoming = { incoming -> incomingRef.set(incoming); incomingReceived.countDown() },
+            onError = { calleeError.set(it) },
+            incomingInviteTimeoutMs = 5_000L
+        )
+        val callerManager = CallManager(
+            localShortId = 100,
+            signalPort = callerSignalPort,
+            identityPrivateKey = callerIdentity.private,
+            identityPublicKey = callerIdentity.public,
+            trustedFingerprintForClient = { calleeFingerprint },
+            createVoiceCall = { _, _, _, _, _, _, _ -> object : VoiceCallHandle { override fun stop() {} } },
+            onState = { if (it is CallState.Connected) callerConnected.countDown() },
+            onIncoming = {},
+            onError = { callerError.set(it) }
+        )
+        try {
+            calleeManager.start()
+            callerManager.start()
+            assertTrue(callerManager.callPeer(
+                peerHost = "127.0.0.1",
+                peerShortId = 200,
+                peerSignalPort = calleeSignalPort,
+                expectedFingerprint = calleeFingerprint,
+                callerIp = "",
+                udpPort = 48111,
+                codecId = 1,
+                sampleRateHz = 16_000,
+                timeoutMs = 5_000L
+            ))
+            assertTrue("Incoming invite was not received", incomingReceived.await(3, TimeUnit.SECONDS))
+            Thread.sleep(1_500L) // Simulate the user taking time to answer.
+            val incoming = incomingRef.get() ?: throw AssertionError("Missing pending invitation")
+            assertTrue("Delayed acceptance failed", calleeManager.acceptIncoming(incoming, 48111))
+            assertTrue("Caller did not receive delayed ACCEPT", callerConnected.await(3, TimeUnit.SECONDS))
+            assertTrue("Callee did not connect", calleeConnected.await(3, TimeUnit.SECONDS))
+            assertNull(callerError.get())
+            assertNull(calleeError.get())
+        } finally {
+            callerManager.close()
+            calleeManager.close()
+        }
+    }
+
     private class FakeVoiceHandle(
         private val started: CountDownLatch,
         private val stopped: CountDownLatch
