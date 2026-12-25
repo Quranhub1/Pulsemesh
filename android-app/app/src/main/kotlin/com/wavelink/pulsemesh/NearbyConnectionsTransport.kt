@@ -45,7 +45,21 @@ class NearbyConnectionsTransport(
         }
 
         override fun onPayloadTransferUpdate(endpointId: String, update: PayloadTransferUpdate) {
-            if (!closed) onTransferUpdate(endpointId, update)
+            if (!closed) {
+                when (update.status) {
+                    PayloadTransferUpdate.Status.IN_PROGRESS -> transferStartedAt.putIfAbsent(endpointId, System.nanoTime())
+                    PayloadTransferUpdate.Status.SUCCESS -> {
+                        val started = transferStartedAt.remove(endpointId) ?: System.nanoTime()
+                        val elapsedMs = ((System.nanoTime() - started).coerceAtLeast(1L) / 1_000_000L).coerceAtLeast(1L)
+                        AdaptiveTransportRuntime.recordSuccess(MeshTransport.NEARBY, connectionLatencyMs[endpointId] ?: 500L, update.totalBytes.coerceAtLeast(1L), elapsedMs)
+                    }
+                    PayloadTransferUpdate.Status.FAILURE -> {
+                        transferStartedAt.remove(endpointId)
+                        AdaptiveTransportRuntime.recordFailure(MeshTransport.NEARBY)
+                    }
+                }
+                onTransferUpdate(endpointId, update)
+            }
         }
     }
 
