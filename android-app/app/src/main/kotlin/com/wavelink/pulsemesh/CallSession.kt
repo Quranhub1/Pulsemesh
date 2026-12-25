@@ -49,7 +49,7 @@ object CallSession {
 
     private var manager: CallManager? = null
     private var appContext: Context? = null
-    private var outgoingRingtone: OutgoingCallRingtone? = null
+    private var outgoingRingtone: OutgoingCallRingtone? = null\n    @Volatile private var activeAudioSession: CallAudioSession? = null
     private var peerDiscovery: CallPeerDiscovery? = null
     private var peerExpiryExecutor: ScheduledExecutorService? = null
     private var peerExpiryTask: ScheduledFuture<*>? = null
