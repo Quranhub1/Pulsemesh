@@ -199,12 +199,18 @@ object CallSession {
         val app = context.applicationContext
         manager?.let { runCatching { it.close() } }
         manager = null
+        peerDiscovery?.close()
+        peerDiscovery = null
+        _discoveredPeers.value = emptyList()
         app.stopService(Intent(app, CallService::class.java))
         _state.value = UiState()
     }
 
     internal fun onManagerClosed() {
         manager = null
+        peerDiscovery?.close()
+        peerDiscovery = null
+        _discoveredPeers.value = emptyList()
         _state.value = UiState()
     }
 }
