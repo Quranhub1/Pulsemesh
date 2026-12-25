@@ -7,6 +7,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import android.net.wifi.p2p.WifiP2pDevice
 import android.net.wifi.p2p.WifiP2pInfo
 import android.os.BatteryManager
@@ -210,6 +213,7 @@ class MainActivity : ComponentActivity() {
           relayPeerInput = relayPeerInput,
           portalRunning = portalRunning,
           portalAddress = portalAddress,
+          onScanPortal = { scanPortalQr() },
           messageKeyInput = messageKeyInput,
           messageInput = messageInput,
           onDiscover = { requestScanPermissions() },
@@ -1091,8 +1095,22 @@ class MainActivity : ComponentActivity() {
     }
   }
 
-  private fun togglePortal() {
-    if (portalRunning) {
+  private fun scanPortalQr() {
+    val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
+    GmsBarcodeScanning.getClient(this, options).startScan()
+      .addOnSuccessListener { barcode ->
+        val value = barcode.rawValue?.trim().orEmpty()
+        val uri = runCatching { Uri.parse(value) }.getOrNull()
+        if (uri != null && (uri.scheme == "http" || uri.scheme == "https") && !uri.host.isNullOrBlank()) {
+          runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+            .onFailure { status = "No browser is available to open the portal link" }
+        } else status = "QR code is not a valid Pulsemesh portal URL"
+      }
+      .addOnCanceledListener { status = "Portal QR scan cancelled" }
+      .addOnFailureListener { error -> status = "Could not scan QR code: " + (error.message ?: "Google code scanner unavailable") }
+  }
+
+  private fun togglePortal() {    if (portalRunning) {
       portal.stop()
       portalRunning = false
       portalAddress = ""
