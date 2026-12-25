@@ -51,9 +51,10 @@ class TransferPeerDiscovery(
                             val port = fields[1].toIntOrNull()
                             val peerFingerprint = fields[2].lowercase()
                             val host = (packet.address as? Inet4Address)?.hostAddress
-                            if (port in 1..65535 && host != null &&
+                            if (port != null && port in 1..65535 && host != null &&
+                                peerFingerprint != fingerprint.lowercase() &&
                                 peerFingerprint.matches(Regex("[0-9a-f]{64}"))) {
-                                onPeer(host, port!!, peerFingerprint)
+                                onPeer(host, port, peerFingerprint)
                             }
                         }
                     } catch (_: SocketTimeoutException) {
