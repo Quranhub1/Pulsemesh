@@ -331,11 +331,8 @@ class CallManager(
     }
 
     fun declineIncoming(call: IncomingCall, reason: String = "declined") {
-        if (!pendingIncoming.compareAndSet(call, null)) {
-            runCatching { call.channel.close() }
-            return
-        }
-        pendingIncomingExpiry.getAndSet(null)?.cancel(false)
+        val wasPending = pendingIncoming.compareAndSet(call, null)
+        if (wasPending) pendingIncomingExpiry.getAndSet(null)?.cancel(false)
         try {
             call.channel.send(
                 CallSignal(
@@ -354,7 +351,7 @@ class CallManager(
             // The peer may already be gone.
         }
         runCatching { call.channel.close() }
-        onState(CallState.Ended(call.callId, reason))
+        if (wasPending) onState(CallState.Ended(call.callId, reason))
     }
 
     fun hangup() {
