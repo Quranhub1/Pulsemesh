@@ -259,7 +259,12 @@ class UdpVoiceEngine(
 
             receiveThread = Thread({
                 try {
-                    val maxEncodedBytes = maxOf(frameBytes, MAX_OPUS_PACKET_BYTES)
+                    val maxEncodedBytes = when (codec.id) {
+                        0 -> frameBytes
+                        1 -> frameBytes / 2
+                        2 -> MAX_OPUS_PACKET_BYTES
+                        else -> throw IllegalArgumentException("Unsupported audio codec: ${codec.id}")
+                    }
                     val rxBuffer = ByteArray(MeshHeader.HEADER_SIZE + maxEncodedBytes + SECURE_PACKET_OVERHEAD_BYTES)
                     while (running.get() && !Thread.currentThread().isInterrupted) {
                         val datagram = DatagramPacket(rxBuffer, rxBuffer.size)
