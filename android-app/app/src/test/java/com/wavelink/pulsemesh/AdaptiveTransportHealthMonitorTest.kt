@@ -39,6 +39,14 @@ class AdaptiveTransportHealthMonitorTest {
         assertNull(monitor.choose(TransferIntent.FILE).selected)
     }
 
+    @Test fun failureAloneNeverInventsRouteAvailability() {
+        val monitor = AdaptiveTransportHealthMonitor()
+        monitor.recordFailure(MeshTransport.NEARBY)
+        val observation = monitor.observations().single()
+        assertFalse(observation.available)
+        assertNull(monitor.choose(TransferIntent.MESSAGE).selected)
+    }
+
     @Test fun successfulTransferRecoversPreviouslyFailedRoute() {
         val monitor = AdaptiveTransportHealthMonitor()
         repeat(3) { monitor.recordFailure(MeshTransport.LOCAL_WIFI) }
