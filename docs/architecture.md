@@ -41,7 +41,8 @@ at-rest files on the fly.
 ### Adaptive transport health telemetry
 
 The app's adaptive transport coordinator now receives measured outcomes from the authenticated
-file-transfer path. `AdaptiveTransportHealthMonitor` stores per-transport observations,
+file-transfer path and lifecycle observations from the Nearby Connections, BLE, and Wi-Fi Direct
+adapters. `AdaptiveTransportHealthMonitor` stores per-transport observations,
 uses an EWMA for measured connection/setup latency and end-to-end goodput, raises a failure
 penalty after unsuccessful attempts, and expires stale observations after 30 seconds. Three
 consecutive failures mark a route unavailable; a later successful transfer restores availability.
