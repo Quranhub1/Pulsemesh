@@ -1379,15 +1379,16 @@ class MainActivity : ComponentActivity() {
 
   /** Resolve the selected peer on either side of the Wi-Fi Direct group. */
   private fun resolveSelectedPeerHost(): String? {
-    if (wifiGroupOwnerAddress.isBlank() || selectedCallPeerAddress.isBlank()) return null
+    if (wifiGroupOwnerAddress.isBlank()) return null
     if (!isWifiGroupOwner) {
-      // The authenticated fingerprint is the identity check. Requiring a second
-      // manually-selected MAC can leave sending blocked after the P2P group is formed.
-      if (selectedCallPeerAddress.isNotBlank() && wifiGroupOwnerMac.isNotBlank() &&
-        !wifiGroupOwnerMac.equals(selectedCallPeerAddress, ignoreCase = true)) return null
+      // Android supplies the group owner's reachable P2P IPv4 address in WifiP2pInfo.
+      // A client does not need a separately selected peer MAC to route to that owner.
+      // The trusted fingerprint is still enforced by the secure transfer handshake.
       return wifiGroupOwnerAddress
     }
-    // Prefer the authenticated transfer handshake address; fall back to the selected P2P MAC.
+    // The owner must address a connected client. Prefer the authenticated transfer
+    // handshake address; use the selected peer MAC only as a fallback for ARP lookup.
+    if (selectedCallPeerAddress.isBlank()) return null
     return resolveWifiDirectPeerIpv4(selectedCallPeerAddress)
   }
 
