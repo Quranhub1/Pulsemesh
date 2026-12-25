@@ -209,11 +209,9 @@ object CallSession {
             return false
         }
         val current = ensure(context) ?: return false
-        val localIp = wifiDirectIpv4(host)
-        if (localIp == null) {
-            _state.update { it.copy(status = "No Wi-Fi Direct interface address is available for voice", active = false) }
-            return false
-        }
+        // The receiving peer derives our actual route address from the authenticated TCP
+        // socket. Do not block calls when an OEM hides or renames its Wi-Fi Direct interface.
+        val localIp = wifiDirectIpv4(host).orEmpty()
         _state.update { it.copy(status = "Calling " + host + " • establishing authenticated voice connection…", active = true, incoming = null) }
         try {
             ensureForeground(context)
