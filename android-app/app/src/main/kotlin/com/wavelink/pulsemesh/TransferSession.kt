@@ -22,7 +22,7 @@ import kotlinx.coroutines.flow.update
 
 /**
  * Process-wide owner of authenticated file transfers and observable per-file progress.
- * Three sends may run concurrently; additional files start as soon as a slot is released.
+ * Four sends may run concurrently; additional files start as soon as a slot is released.
  */
 object TransferSession {
     data class FileProgress(
@@ -62,9 +62,9 @@ object TransferSession {
     private var appContext: Context? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sendJobs = ConcurrentHashMap<String, Job>()
-    private val sendSlots = Semaphore(3)
+    private val sendSlots = Semaphore(4)
     private val transferBudget = TransferBudget(
-        maxConcurrentTransfers = 3,
+        maxConcurrentTransfers = 4,
         maxTotalBytes = 4L * 1024 * 1024 * 1024
     )
 
@@ -148,7 +148,7 @@ object TransferSession {
         maybeStopForeground(app)
     }
 
-    /** Enqueue a batch for one verified peer. Up to three files use the link concurrently. */
+    /** Enqueue a batch for one verified peer. Up to four files use the link concurrently. */
     fun sendFiles(
         context: Context,
         files: List<File>,
