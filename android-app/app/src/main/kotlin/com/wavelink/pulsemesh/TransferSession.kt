@@ -81,7 +81,8 @@ object TransferSession {
         context: Context,
         outputDir: File,
         trustedFingerprintsProvider: () -> Set<String>,
-        cipher: SharedFileCipher
+        cipher: SharedFileCipher,
+        onFileComplete: (File) -> Unit = {}
     ) {
         ensure(context)
         if (receiver != null) {
@@ -104,6 +105,9 @@ object TransferSession {
                 trustedFingerprintsForClient = { _ -> trustedFingerprintsProvider() },
                 onFileComplete = { file ->
                     _state.update { it.copy(status = "Received and verified: ${file.name}", received = it.received + 1) }
+                    runCatching { onFileComplete(file) }.onFailure { error ->
+                        _state.update { it.copy(status = "Received securely, but publishing failed: ${error.message ?: "storage error"}") }
+                    }
                 },
                 onError = { error ->
                     _state.update { it.copy(status = "Secure receive rejected: ${error.message ?: "transfer error"}") }
