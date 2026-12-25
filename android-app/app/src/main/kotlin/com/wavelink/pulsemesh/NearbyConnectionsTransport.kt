@@ -111,7 +111,7 @@ class NearbyConnectionsTransport(
 
     fun sendBytes(endpointId: String, bytes: ByteArray) {
         checkOpen()
-        require(bytes.isNotEmpty()) { "Payload must not be empty" }
+        require(bytes.isNotEmpty() && bytes.size <= MAX_BYTES_PAYLOAD) { "Byte payload must be between 1 byte and 1 MB; use sendFile for larger content" }
         client.sendPayload(endpointId, Payload.fromBytes(bytes))
             .addOnFailureListener { error -> if (!closed) onError("Nearby byte transfer failed: ${error.message}") }
     }
@@ -140,6 +140,8 @@ class NearbyConnectionsTransport(
     }
 
     private fun checkOpen() = check(!closed) { "Nearby transport is closed" }
+
+    companion object { private const val MAX_BYTES_PAYLOAD = 1_047_552 }
 
     override fun close() {
         if (closed) return
