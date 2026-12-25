@@ -1161,10 +1161,17 @@ class MainActivity : ComponentActivity() {
   }
 
   private fun sendSharedFile(file: File) {
-    val host = resolveSelectedPeerHost()
     val expectedFingerprint = trustedPeerFingerprint
+    val discoveredHost = TransferSession.peerAddress.takeIf {
+      isWifiGroupOwner && TransferSession.peerFingerprint.equals(expectedFingerprint, ignoreCase = true)
+    }
+    val host = discoveredHost ?: resolveSelectedPeerHost()
     if (host.isNullOrBlank() || expectedFingerprint.isBlank()) {
-      wifiStatus = "Cannot send yet: select a connected Wi-Fi Direct peer and its trusted fingerprint"
+      wifiStatus = if (isWifiGroupOwner) {
+        "Waiting for the selected trusted client to advertise its secure receiver"
+      } else {
+        "Cannot send yet: select a connected Wi-Fi Direct peer and its trusted fingerprint"
+      }
       return
     }
     TransferSession.sendFile(this, file, host, expectedFingerprint, sharedFileCipher)
