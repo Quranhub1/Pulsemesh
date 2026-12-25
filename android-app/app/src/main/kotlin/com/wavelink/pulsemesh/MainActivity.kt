@@ -1111,6 +1111,7 @@ class MainActivity : ComponentActivity() {
   }
 
   private fun scanPortalQr() {
+    wifiStatus = "Opening camera scanner…"
     val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
     GmsBarcodeScanning.getClient(this, options).startScan()
       .addOnSuccessListener { barcode ->
@@ -1125,8 +1126,11 @@ class MainActivity : ComponentActivity() {
             status = "Pulsemesh Wi-Fi pairing QR is invalid"
           } else {
             pendingPortalUrl = url
-            requestWifiDirectPermissions(discover = false) { wifiDirectController?.connectWithCredentials(ssid, passphrase) }
-            wifiStatus = "Joining the host's Wi-Fi Direct group…"
+            wifiStatus = "QR scanned. Preparing Wi-Fi Direct connection…"
+            requestWifiDirectPermissions(discover = false) {
+              wifiDirectController?.connectWithCredentials(ssid, passphrase)
+                ?: run { pendingPortalUrl = ""; wifiStatus = "Wi-Fi Direct controller could not start" }
+            }
           }
         } else {
           val uri = runCatching { Uri.parse(value) }.getOrNull()
@@ -1136,8 +1140,8 @@ class MainActivity : ComponentActivity() {
           } else status = "QR code is not a valid Pulsemesh pairing code or portal URL"
         }
       }
-      .addOnCanceledListener { status = "Portal QR scan cancelled" }
-      .addOnFailureListener { error -> status = "Could not scan QR code: " + (error.message ?: "Google code scanner unavailable") }
+      .addOnCanceledListener { wifiStatus = "QR scanning cancelled" }
+      .addOnFailureListener { error -> wifiStatus = "Could not open camera scanner: " + (error.message ?: "Google code scanner unavailable") }
   }
 
   private fun publishWifiPairingQr(group: WifiP2pGroup?) {
