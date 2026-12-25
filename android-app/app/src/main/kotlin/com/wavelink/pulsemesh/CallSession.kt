@@ -16,6 +16,10 @@ import java.net.NetworkInterface
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 
 /**
  * Process-wide owner of the voice call manager and the UI state shown by [MainActivity].
@@ -37,6 +41,8 @@ object CallSession {
     private var manager: CallManager? = null
     private var appContext: Context? = null
     private var peerDiscovery: CallPeerDiscovery? = null
+    private var peerExpiryExecutor: ScheduledExecutorService? = null
+    private var peerExpiryTask: ScheduledFuture<*>? = null
     private val _discoveredPeers = MutableStateFlow<List<DiscoveredCallPeer>>(emptyList())
     val discoveredPeers: StateFlow<List<DiscoveredCallPeer>> = _discoveredPeers
 
@@ -104,6 +110,7 @@ object CallSession {
             peerDiscovery = CallPeerDiscovery(signalPort = MeshProtocol.DEFAULT_CONTROL_TCP_PORT, onPeer = { peer ->
                 _discoveredPeers.update { old -> (old.filterNot { it.fingerprint == peer.fingerprint } + peer).sortedBy { it.label } }
             }).also { it.start(localFingerprint) }
+            startPeerExpiry()
             manager = created
             created
         }.onFailure { error ->
@@ -210,6 +217,25 @@ object CallSession {
         )
     }
 
+    private fun startPeerExpiry() {
+        stopPeerExpiry()
+        val executor = Executors.newSingleThreadScheduledExecutor { runnable ->
+            Thread(runnable, "pulsemesh-call-peer-expiry").apply { isDaemon = true }
+        }
+        peerExpiryExecutor = executor
+        peerExpiryTask = executor.scheduleAtFixedRate({
+            val cutoff = System.currentTimeMillis() - PEER_STALE_AFTER_MS
+            _discoveredPeers.update { peers -> peers.filter { it.lastSeenMs >= cutoff } }
+        }, PEER_EXPIRY_INTERVAL_MS, PEER_EXPIRY_INTERVAL_MS, TimeUnit.MILLISECONDS)
+    }
+
+    private fun stopPeerExpiry() {
+        peerExpiryTask?.cancel(true)
+        peerExpiryTask = null
+        peerExpiryExecutor?.shutdownNow()
+        peerExpiryExecutor = null
+    }
+
     fun stopIfIdle(context: Context) {
         val app = context.applicationContext
         if (_state.value.active || _state.value.incoming != null) return
@@ -217,6 +243,7 @@ object CallSession {
         manager = null
         peerDiscovery?.close()
         peerDiscovery = null
+        stopPeerExpiry()
         _discoveredPeers.value = emptyList()
         app.stopService(Intent(app, CallService::class.java))
         _state.value = UiState()
@@ -226,6 +253,10 @@ object CallSession {
         val app = context.applicationContext
         manager?.let { runCatching { it.close() } }
         manager = null
+        peerDiscovery?.close()
+        peerDiscovery = null
+        stopPeerExpiry()
+        _discoveredPeers.value = emptyList()
         app.stopService(Intent(app, CallService::class.java))
         _state.value = UiState()
     }
@@ -234,7 +265,11 @@ object CallSession {
         manager = null
         peerDiscovery?.close()
         peerDiscovery = null
+        stopPeerExpiry()
         _discoveredPeers.value = emptyList()
         _state.value = UiState()
     }
+
+    private const val PEER_STALE_AFTER_MS = 15_000L
+    private const val PEER_EXPIRY_INTERVAL_MS = 5_000L
 }
