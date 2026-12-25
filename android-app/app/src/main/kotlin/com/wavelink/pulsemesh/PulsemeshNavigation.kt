@@ -169,7 +169,7 @@ fun PulsemeshNavigation(
     trustedPeers: List<Pair<String, String>>, selectedFingerprint: String,
     trustedLabelInput: String, trustedFingerprintInput: String, relayRunning: Boolean,
     relayStatus: String, relayCacheMb: Double, relayMetrics: String, relayPeers: List<RelayPeer>,
-    relayPeerInput: String, portalRunning: Boolean, portalAddress: String,
+    relayPeerInput: String, portalRunning: Boolean, portalAddress: String, wifiPairingQr: String, onHostWifiDirect: () -> Unit, onScanPortal: () -> Unit,
     messageKeyInput: String, messageInput: String,
     onDiscover: () -> Unit, onDiscoverWifi: () -> Unit,
     onConnectWifi: (android.net.wifi.p2p.WifiP2pDevice) -> Unit,
@@ -267,10 +267,19 @@ fun PulsemeshNavigation(
                         when (page) {
                             "devices" -> {
                                 Text(wifiStatus)
+                                Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Button({ scanning = true; onDiscover() }, Modifier.fillMaxWidth()) { Text("Scan Bluetooth devices") }
                                 Button({ scanning = true; onDiscoverWifi() }, Modifier.fillMaxWidth()) { Text("Discover Wi-Fi Direct peers") }
+                                Button(onHostWifiDirect, Modifier.fillMaxWidth()) { Text("Create Wi-Fi Direct group & show QR") }
+                                Button(onScanPortal, Modifier.fillMaxWidth()) { Text("📷 Scan QR to connect this device") }
+                                if (wifiPairingQr.isNotBlank()) {
+                                    Text("Host pairing code — scan it from the second device:")
+                                    PortalQrCode(wifiPairingQr)
+                                    Text("The QR contains the temporary Wi-Fi Direct passphrase and portal access token. Share it only with the intended device.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                                 if (wifiGroupOwnerAddress.isNotBlank()) Text("Connected group owner: " + wifiGroupOwnerAddress)
                                 Text("Nearby Pulsemesh devices (" + discoveredPeers.size + ")", style = MaterialTheme.typography.titleMedium)
+                                Text("BLE discovery shows nearby advertisements; connect through Wi-Fi Direct below and verify the peer before calling or sending.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 RadarScreen(
                                     peers = discoveredPeers,
                                     scanning = scanning,
@@ -290,7 +299,7 @@ fun PulsemeshNavigation(
                                             Text("Battery " + peer.batteryPercent + "% • " + peer.roleLabel + " • " + peer.rssi + " dBm",
                                                 style = MaterialTheme.typography.bodySmall)
                                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                Button(onClick = onCall) { Text("Voice call") }
+                                                Button(onClick = { onCall(); page = "calls" }) { Text("Voice call") }
                                                 Button(onClick = onSendFiles) { Text("Send file") }
                                             }
                                         }
@@ -305,6 +314,7 @@ fun PulsemeshNavigation(
                             }
                             "calls" -> {
                                 Text(callStatus)
+                                Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text("Wi-Fi Direct: " + if (wifiGroupOwnerAddress.isBlank()) "not connected" else wifiGroupOwnerAddress)
                                 Button(onCall, Modifier.fillMaxWidth(),
                                     enabled = !isWifiGroupOwner && wifiGroupOwnerAddress.isNotBlank() && selectedFingerprint.isNotBlank()) {
@@ -364,8 +374,13 @@ fun PulsemeshNavigation(
                                 Button(onTogglePortal, Modifier.fillMaxWidth()) {
                                     Text(if (portalRunning) "Stop browser portal" else "Start secure browser portal")
                                 }
-                                if (portalAddress.isNotBlank()) Text("Open on another device:\n" + portalAddress)
-                                Text("The portal uses TLS and a private access token. Share its address only with trusted devices.")
+                                if (portalAddress.isNotBlank()) {
+                                    Text("Portal address:")
+                                    Text(portalAddress, style = MaterialTheme.typography.bodySmall)
+                                    Text("Portal address:\n" + portalAddress, style = MaterialTheme.typography.bodySmall)
+                                }
+                                Button(onScanPortal, Modifier.fillMaxWidth()) { Text("Scan portal QR code") }
+                                Text("The QR code contains a private, time-limited portal access link. Share it only with trusted devices on the same local network.")
                             }
                             "relay" -> {
                                 Text(relayStatus)
