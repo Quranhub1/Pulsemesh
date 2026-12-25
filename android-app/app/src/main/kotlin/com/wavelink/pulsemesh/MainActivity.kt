@@ -143,8 +143,13 @@ class MainActivity : ComponentActivity() {
     if (grants.values.all { it }) startBleScan() else status = "Bluetooth permissions were not granted"
   }
   private val wifiPermissionRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
-    if (grants.values.all { it }) { startWifiDirect(); pendingWifiPermissionAction?.invoke() } else wifiStatus = "Nearby Wi-Fi permission was not granted"
+    val action = pendingWifiPermissionAction
     pendingWifiPermissionAction = null
+    if (grants.values.all { it }) action?.invoke()
+    else {
+      pendingPortalUrl = ""
+      wifiStatus = "Nearby Wi-Fi permission was not granted"
+    }
   }
   private val filePicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
     if (uris.isNotEmpty()) copySelectedFiles(uris)
@@ -1038,8 +1043,12 @@ class MainActivity : ComponentActivity() {
   private fun requestWifiDirectPermissions(discover: Boolean = true, afterReady: (() -> Unit)? = null) {
     val required = if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES) else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
     val missing = required.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-    if (missing.isEmpty()) { startWifiDirect(discover); afterReady?.invoke() }
-    else { pendingWifiPermissionAction = { startWifiDirect(discover); afterReady?.invoke() }; wifiPermissionRequest.launch(missing.toTypedArray()) }
+    val action = { startWifiDirect(discover); afterReady?.invoke() }
+    if (missing.isEmpty()) action()
+    else {
+      pendingWifiPermissionAction = action
+      wifiPermissionRequest.launch(missing.toTypedArray())
+    }
   }
 
   private fun startWifiDirect(discover: Boolean = true) {
@@ -1050,9 +1059,14 @@ class MainActivity : ComponentActivity() {
         onConnectionChanged = { info: WifiP2pInfo -> runOnUiThread {
           wifiGroupOwnerAddress = if (info.groupFormed) info.groupOwnerAddress?.hostAddress.orEmpty() else ""
           isWifiGroupOwner = info.groupFormed && info.isGroupOwner
-          wifiStatus = if (info.groupFormed) "Wi-Fi Direct connected" else "Wi-Fi Direct not connected"
+          wifiStatus = when {
+            info.groupFormed && info.isGroupOwner -> "Connected • this device is the Wi-Fi Direct host"
+            info.groupFormed -> "Connected • group owner $wifiGroupOwnerAddress"
+            pendingPortalUrl.isNotBlank() -> "Connecting to the scanned Pulsemesh host…"
+            else -> "Wi-Fi Direct not connected"
+          }
           if (info.groupFormed && pendingPortalUrl.isNotBlank()) openPendingPortal()
-          if (!info.groupFormed) wifiPairingQr = ""
+          if (!info.groupFormed && pendingPortalUrl.isBlank()) wifiPairingQr = ""
         } },
         onGroupInfo = { group: WifiP2pGroup? -> runOnUiThread { publishWifiPairingQr(group) } },
         onStatus = { message -> runOnUiThread { wifiStatus = message } }
@@ -1149,52 +1163,77 @@ class MainActivity : ComponentActivity() {
     val ssid = runCatching { group.networkName }.getOrNull().orEmpty()
     val passphrase = runCatching { group.passphrase }.getOrNull().orEmpty()
     if (ssid.isBlank() || passphrase.length !in 8..63) {
-      wifiStatus = "Wi-Fi Direct group is active, but this device does not expose QR credentials"
+      wifiStatus = "Wi-Fi Direct group is active, but Android did not expose valid QR credentials"
       return
     }
-    runCatching {
-      if (!portalRunning) {
-        portal.start()
-        portalRunning = true
+    lifecycleScope.launch {
+      runCatching {
+        if (!portalRunning) {
+          portal.start()
+          portalRunning = true
+        }
+        var hostAddress: String? = null
+        repeat(15) {
+          if (hostAddress == null) {
+            hostAddress = portal.getLocalIpv4Addresses().firstOrNull { it.startsWith("192.168.49.") }
+            if (hostAddress == null) delay(400)
+          }
+        }
+        val resolvedHost = hostAddress ?: error("Wi-Fi Direct interface has no 192.168.49.x address yet. Keep the group active and retry QR.")
+        val url = "http://$resolvedHost:${portal.actualPort}/?token=${portal.accessToken}"
+        portalAddress = url
+        wifiPairingQr = JSONObject()
+          .put("type", "pulsemesh-wifi-pair")
+          .put("version", 1)
+          .put("ssid", ssid)
+          .put("passphrase", passphrase)
+          .put("url", url)
+          .toString()
+        refreshAdvertisement()
+        wifiStatus = "Wi-Fi Direct host ready • $resolvedHost. Scan this QR from the second device."
+      }.onFailure {
+        wifiPairingQr = ""
+        wifiStatus = it.message ?: "Could not prepare Wi-Fi Direct pairing QR"
       }
-      val hostAddress = portal.getLocalIpv4Addresses().firstOrNull { it.startsWith("192.168.49.") } ?: "192.168.49.1"
-      val url = "http://" + hostAddress + ":" + portal.actualPort + "/?token=" + portal.accessToken
-      portalAddress = url
-      wifiPairingQr = JSONObject()
-        .put("type", "pulsemesh-wifi-pair")
-        .put("version", 1)
-        .put("ssid", ssid)
-        .put("passphrase", passphrase)
-        .put("url", url)
-        .toString()
-      refreshAdvertisement()
-      wifiStatus = "Wi-Fi Direct host ready. Show the pairing QR to a trusted device."
-    }.onFailure { wifiStatus = it.message ?: "Could not prepare Wi-Fi Direct pairing QR" }
+    }
   }
 
   private fun openPendingPortal() {
     val url = pendingPortalUrl
-    pendingPortalUrl = ""
-    val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return
+    val uri = runCatching { Uri.parse(url) }.getOrNull()
+    if (uri == null || uri.scheme != "http" || uri.host.isNullOrBlank() || uri.port !in 1..65535) {
+      pendingPortalUrl = ""
+      wifiStatus = "Pairing QR contains an invalid portal address"
+      return
+    }
     lifecycleScope.launch {
-      repeat(12) {
-        val reachable = withContext(Dispatchers.IO) {
-          runCatching {
-            val connection = java.net.URL(url).openConnection() as java.net.HttpURLConnection
-            connection.connectTimeout = 1_000
-            connection.readTimeout = 1_000
-            connection.inputStream.use { }
-            true
+      wifiStatus = "Wi-Fi Direct group formed. Verifying the host portal…"
+      val reachable = withContext(Dispatchers.IO) {
+        repeat(20) {
+          val success = runCatching {
+            java.net.Socket().use { socket ->
+              socket.connect(java.net.InetSocketAddress(uri.host, uri.port), 1_200)
+              socket.soTimeout = 1_500
+              val token = uri.getQueryParameter("token").orEmpty()
+              val request = "GET /?token=$token HTTP/1.1\\r\\nHost: ${uri.host}\\r\\nConnection: close\\r\\n\\r\\n"
+              socket.getOutputStream().write(request.toByteArray(Charsets.US_ASCII))
+              socket.getOutputStream().flush()
+              socket.getInputStream().bufferedReader().readLine().orEmpty().startsWith("HTTP/1.1 200")
+            }
           }.getOrDefault(false)
+          if (success) return@withContext true
+          delay(600)
         }
-        if (reachable) {
-          runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
-            .onFailure { status = "Wi-Fi Direct connected, but no browser is available" }
-          return@launch
-        }
-        delay(750)
+        false
       }
-      wifiStatus = "Wi-Fi Direct connected, but the portal did not respond. Check the host portal."
+      pendingPortalUrl = ""
+      if (reachable) {
+        wifiStatus = "Connected to host and portal verified. Opening browser…"
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+          .onFailure { wifiStatus = "Connected to host, but no browser is available" }
+      } else {
+        wifiStatus = "Wi-Fi Direct group formed, but host portal verification failed. Check that both devices show the same group."
+      }
     }
   }
 
