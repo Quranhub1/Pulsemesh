@@ -379,7 +379,7 @@ class CallManager(
                     IncomingCall(
                         signal.callId,
                         signal.senderShortId,
-                        signal.senderIp,
+                        clientIp,
                         signal.senderUdpPort,
                         signal.codecId,
                         signal.sampleRateHz,
@@ -392,7 +392,7 @@ class CallManager(
                     IncomingCall(
                         signal.callId,
                         signal.senderShortId,
-                        signal.senderIp,
+                        clientIp,
                         signal.senderUdpPort,
                         signal.codecId,
                         signal.sampleRateHz,
