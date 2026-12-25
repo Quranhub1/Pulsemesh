@@ -61,7 +61,7 @@ class ConnectivityNetworkMonitor(context: Context) : AutoCloseable {
 
     private fun update(network: Network, capabilities: NetworkCapabilities) {
         synchronized(networks) {
-            networks[network] = NetworkCapabilities(capabilities)
+            networks[network] = capabilities
             publishSnapshot()
         }
     }
