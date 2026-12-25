@@ -169,7 +169,7 @@ fun PulsemeshNavigation(
     trustedPeers: List<Pair<String, String>>, selectedFingerprint: String,
     trustedLabelInput: String, trustedFingerprintInput: String, relayRunning: Boolean,
     relayStatus: String, relayCacheMb: Double, relayMetrics: String, relayPeers: List<RelayPeer>,
-    relayPeerInput: String, portalRunning: Boolean, portalAddress: String,
+    relayPeerInput: String, portalRunning: Boolean, portalAddress: String, onScanPortal: () -> Unit,
     messageKeyInput: String, messageInput: String,
     onDiscover: () -> Unit, onDiscoverWifi: () -> Unit,
     onConnectWifi: (android.net.wifi.p2p.WifiP2pDevice) -> Unit,
@@ -364,8 +364,13 @@ fun PulsemeshNavigation(
                                 Button(onTogglePortal, Modifier.fillMaxWidth()) {
                                     Text(if (portalRunning) "Stop browser portal" else "Start secure browser portal")
                                 }
-                                if (portalAddress.isNotBlank()) Text("Open on another device:\n" + portalAddress)
-                                Text("The portal uses TLS and a private access token. Share its address only with trusted devices.")
+                                if (portalAddress.isNotBlank()) {
+                                    Text("Scan this code with the second device to open the local portal:")
+                                    PortalQrCode(portalAddress.substringBefore("  •  "))
+                                    Text("Portal address:\n" + portalAddress, style = MaterialTheme.typography.bodySmall)
+                                }
+                                Button(onScanPortal, Modifier.fillMaxWidth()) { Text("Scan portal QR code") }
+                                Text("The QR code contains a private, time-limited portal access link. Share it only with trusted devices on the same local network.")
                             }
                             "relay" -> {
                                 Text(relayStatus)
