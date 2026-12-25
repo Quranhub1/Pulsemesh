@@ -1212,6 +1212,26 @@ class MainActivity : ComponentActivity() {
     }
   }
 
+  /** Resolve the owner address from the actual P2P interface; OEMs vary interface names/subnets. */
+  private fun resolveWifiDirectHostIpv4(): String? {
+    val interfaces = runCatching { NetworkInterface.getNetworkInterfaces()?.toList().orEmpty() }.getOrDefault(emptyList())
+    val addresses = interfaces.filter { network ->
+      runCatching { network.isUp && !network.isLoopback && network.name.contains("p2p", ignoreCase = true) }.getOrDefault(false)
+    }.flatMap { network -> runCatching { network.inetAddresses.toList() }.getOrDefault(emptyList()) }
+      .filterIsInstance<Inet4Address>().filter { !it.isLoopbackAddress && !it.isLinkLocalAddress }
+      .mapNotNull { it.hostAddress }
+    if (addresses.isNotEmpty()) return addresses.first()
+    return portal.getLocalIpv4Addresses().firstOrNull { it.startsWith("192.168.49.") }
+  }
+
+  /** Local P2P address used to force the verification socket onto Wi-Fi Direct. */
+  private fun resolveWifiDirectClientIpv4(): Inet4Address? {
+    val interfaces = runCatching { NetworkInterface.getNetworkInterfaces()?.toList().orEmpty() }.getOrDefault(emptyList())
+    return interfaces.asSequence().filter { network ->
+      runCatching { network.isUp && !network.isLoopback && network.name.contains("p2p", ignoreCase = true) }.getOrDefault(false)
+    }.flatMap { network -> runCatching { network.inetAddresses.toList().asSequence() }.getOrDefault(emptySequence()) }
+      .filterIsInstance<Inet4Address>().firstOrNull { !it.isLoopbackAddress && !it.isLinkLocalAddress }
+  }
   private fun publishWifiPairingQr(group: WifiP2pGroup?) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
       lifecycleScope.launch {
@@ -1221,13 +1241,13 @@ class MainActivity : ComponentActivity() {
             portalRunning = true
           }
           var hostAddress: String? = null
-          repeat(15) {
+          repeat(30) {
             if (hostAddress == null) {
-              hostAddress = portal.getLocalIpv4Addresses().firstOrNull { it.startsWith("192.168.49.") }
+              hostAddress = resolveWifiDirectHostIpv4()
               if (hostAddress == null) delay(400)
             }
           }
-          val resolvedHost = hostAddress ?: error("Wi-Fi Direct interface address is not ready; retry QR")
+          val resolvedHost = hostAddress ?: error("Wi-Fi Direct host interface is not visible yet. Keep the group active and retry QR.")
           val url = "http://$resolvedHost:${portal.actualPort}/?token=${portal.accessToken}"
           portalAddress = url
           wifiPairingQr = JSONObject()
@@ -1257,13 +1277,13 @@ class MainActivity : ComponentActivity() {
           portalRunning = true
         }
         var hostAddress: String? = null
-        repeat(15) {
+        repeat(30) {
           if (hostAddress == null) {
-            hostAddress = portal.getLocalIpv4Addresses().firstOrNull { it.startsWith("192.168.49.") }
+            hostAddress = resolveWifiDirectHostIpv4()
             if (hostAddress == null) delay(400)
           }
         }
-        val resolvedHost = hostAddress ?: error("Wi-Fi Direct interface has no 192.168.49.x address yet. Keep the group active and retry QR.")
+        val resolvedHost = hostAddress ?: error("Wi-Fi Direct host interface is not visible yet. Keep the group active and retry QR.")
         val url = "http://$resolvedHost:${portal.actualPort}/?token=${portal.accessToken}"
         portalAddress = url
         wifiPairingQr = JSONObject()
@@ -1294,20 +1314,22 @@ class MainActivity : ComponentActivity() {
     lifecycleScope.launch {
       wifiStatus = "Wi-Fi Direct group formed. Verifying the host portal…"
       val reachable = withContext(Dispatchers.IO) {
-        repeat(20) {
+        repeat(30) {
           val success = runCatching {
             java.net.Socket().use { socket ->
-              socket.connect(java.net.InetSocketAddress(uri.host, uri.port), 1_200)
-              socket.soTimeout = 1_500
+              resolveWifiDirectClientIpv4()?.let { socket.bind(java.net.InetSocketAddress(it, 0)) }
+              socket.connect(java.net.InetSocketAddress(uri.host, uri.port), 2_000)
+              socket.soTimeout = 2_000
               val token = uri.getQueryParameter("token").orEmpty()
-              val request = "GET /?token=$token HTTP/1.1\r\nHost: ${uri.host}\r\nConnection: close\r\n\r\n"
+              if (token.isBlank()) error("Pairing URL has no portal token")
+              val request = "GET /?token=$token HTTP/1.1\\r\\nHost: " + uri.host + "\\r\\nConnection: close\\r\\n\\r\\n"
               socket.getOutputStream().write(request.toByteArray(Charsets.US_ASCII))
               socket.getOutputStream().flush()
               socket.getInputStream().bufferedReader().readLine().orEmpty().startsWith("HTTP/1.1 200")
             }
           }.getOrDefault(false)
           if (success) return@withContext true
-          delay(600)
+          delay(700)
         }
         false
       }
