@@ -1838,7 +1838,7 @@ class MainActivity : ComponentActivity() {
           var temporary: File? = null
           try {
             val suppliedName = queryDisplayName(uri) ?: "shared-file"
-            val safeName = suppliedName.substringAfterLast('/').substringAfterLast('\\\\')
+            val safeName = suppliedName.substringAfterLast('/').substringAfterLast('\\')
               .replace(Regex("[^A-Za-z0-9._ -]"), "_").take(120).ifBlank { "shared-file" }
             val input = contentResolver.openInputStream(uri) ?: error("Cannot open selected file")
             if (sendAfterImport) {
