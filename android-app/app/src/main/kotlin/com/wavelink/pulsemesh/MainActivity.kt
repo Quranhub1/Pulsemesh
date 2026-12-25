@@ -1233,6 +1233,9 @@ class MainActivity : ComponentActivity() {
       .filterIsInstance<Inet4Address>().firstOrNull { !it.isLoopbackAddress && !it.isLinkLocalAddress }
   }
   private fun publishWifiPairingQr(group: WifiP2pGroup?) {
+    // A null group is the explicit host-created callback used by the Android 8/9 fallback.
+    // If Android supplies group metadata, never publish a host QR from a client device.
+    if (group != null && !group.isGroupOwner) return
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
       lifecycleScope.launch {
         runCatching {
