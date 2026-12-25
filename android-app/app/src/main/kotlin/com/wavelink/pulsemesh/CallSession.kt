@@ -208,6 +208,17 @@ object CallSession {
         current.declineIncoming(incoming, reason)
     }
 
+    fun onForegroundStartFailed(error: Exception) {
+        _state.update {
+            it.copy(
+                status = "Voice call service could not start: " +
+                    (error.message ?: error.javaClass.simpleName),
+                active = false,
+                incoming = null
+            )
+        }
+    }
+
     fun ensureForeground(context: Context) {
         val app = context.applicationContext
         appContext = app
