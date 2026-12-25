@@ -64,6 +64,24 @@ class OpusAudioCodec(
         }
     }
 
+    /** Advances the Opus decoder through one lost 20 ms frame using codec-native PLC. */
+    @Synchronized
+    override fun conceal(lastDecodedPcm: ByteArray?, frameSamples: Int): ByteArray {
+        require(frameSamples == this.frameSamples) { "Unexpected Opus concealment frame size" }
+        val pcm = ShortArray(frameSamples)
+        val decodedSamples = decoder.decode(null, 0, 0, pcm, 0, frameSamples, false)
+        require(decodedSamples == frameSamples) {
+            "Opus PLC returned $decodedSamples samples; expected $frameSamples"
+        }
+        return ByteArray(frameSamples * BYTES_PER_SAMPLE).also { output ->
+            for (index in 0 until frameSamples) {
+                val sample = pcm[index].toInt()
+                output[index * 2] = sample.toByte()
+                output[index * 2 + 1] = (sample shr 8).toByte()
+            }
+        }
+    }
+
     companion object {
         const val CODEC_ID = 2
         const val DEFAULT_SAMPLE_RATE_HZ = 16_000
