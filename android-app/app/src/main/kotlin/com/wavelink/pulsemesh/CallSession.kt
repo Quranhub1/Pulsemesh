@@ -307,12 +307,19 @@ object CallSession {
     }
 
     @Synchronized
-    fun accept(incoming: IncomingCall) {
-        val context = appContext ?: return
-        _state.update { it.copy(incoming = incoming, active = true) }
+    fun accept(context: Context, incoming: IncomingCall) {
+        val app = context.applicationContext
+        appContext = app
+        _state.update { it.copy(incoming = incoming, active = true, status = "Preparing secure call…") }
         try {
-            ensureForeground(context)
-            val accepted = ensure(context)?.acceptIncoming(incoming, MeshProtocol.DEFAULT_VOICE_UDP_PORT) == true
+            // Create the signaling manager before requesting foreground microphone service.
+            // A missing manager must produce a visible diagnostic, not a generic peer error.
+            val callManager = ensure(app) ?: throw IllegalStateException(
+                _state.value.status.takeIf { it.startsWith("Call failed:") }
+                    ?: "Voice signaling could not initialize"
+            )
+            ensureForeground(app)
+            val accepted = callManager.acceptIncoming(incoming, MeshProtocol.DEFAULT_VOICE_UDP_PORT)
             if (!accepted) {
                 _state.update { current ->
                     // createVoiceCall may already have reported a concrete audio/network error.
@@ -323,7 +330,7 @@ object CallSession {
                         current.copy(active = false, incoming = null)
                     } else {
                         current.copy(
-                            status = "Could not accept the incoming call. Check microphone permission and peer availability.",
+                            status = "Call acceptance failed: signaling channel or peer is no longer available",
                             active = false,
                             incoming = null
                         )
