@@ -30,6 +30,7 @@ class WifiDirectController(
     private var closed = false
     private var operationInFlight = false
     private var connectionPending = false
+    private var connectionAttemptStartedAtNs: Long? = null
     private var pendingRetry: Runnable? = null
 
     private val channelListener: WifiP2pManager.ChannelListener = WifiP2pManager.ChannelListener {
@@ -215,6 +216,7 @@ class WifiDirectController(
             .setNetworkName(networkName)
             .setPassphrase(passphrase)
             .build()
+        connectionAttemptStartedAtNs = System.nanoTime()
         runConnect(mgr, ch, config, 0)
     }
 
@@ -239,6 +241,7 @@ class WifiDirectController(
         }
         cancelPendingRetry()
         val config = WifiP2pConfig().apply { deviceAddress = device.deviceAddress }
+        connectionAttemptStartedAtNs = System.nanoTime()
         runConnect(mgr, ch, config, 0)
     }
 
@@ -281,6 +284,17 @@ class WifiDirectController(
             if (!isCurrentChannel(ch) || !connectionPending) return@requestConnectionInfo
             if (info.groupFormed) {
                 connectionPending = false
+                val setupStarted = connectionAttemptStartedAtNs
+                connectionAttemptStartedAtNs = null
+                val setupLatencyMs = setupStarted?.let {
+                    ((System.nanoTime() - it).coerceAtLeast(0L) / 1_000_000L)
+                        .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                }
+                AdaptiveTransportRuntime.setAvailability(
+                    MeshTransport.WIFI_DIRECT,
+                    available = true,
+                    latencyMs = setupLatencyMs
+                )
                 onConnectionChanged(info)
                 onStatus("Wi-Fi Direct connected on this device")
             } else if (attempt < MAX_CONNECTION_CHECKS) {
@@ -306,7 +320,10 @@ class WifiDirectController(
         val mgr = manager ?: return
         val ch = channel ?: return
         mgr.requestConnectionInfo(ch) { info ->
-            if (isCurrentChannel(ch)) onConnectionChanged(info)
+            if (isCurrentChannel(ch)) {
+                AdaptiveTransportRuntime.setAvailability(MeshTransport.WIFI_DIRECT, info.groupFormed)
+                onConnectionChanged(info)
+            }
         }
     }
 
@@ -320,6 +337,8 @@ class WifiDirectController(
         }
         operationInFlight = false
         connectionPending = false
+        connectionAttemptStartedAtNs = null
+        AdaptiveTransportRuntime.setAvailability(MeshTransport.WIFI_DIRECT, false)
     }
 
     companion object {
