@@ -86,7 +86,9 @@ class SecureChunkedFileTransfer(
         Socket().use { socket ->
             socket.connect(InetSocketAddress(host, port), socketTimeoutMs)
             socket.soTimeout = socketTimeoutMs
-            socket.tcpNoDelay = true
+            socket.sendBufferSize = SOCKET_BUFFER_SIZE_BYTES
+                        socket.receiveBufferSize = SOCKET_BUFFER_SIZE_BYTES
+                        socket.tcpNoDelay = true
             sendConnectedFile(
                 socket = socket,
                 source = SendSource(file, cipher, aadForFile(file)),
@@ -137,6 +139,8 @@ class SecureChunkedFileTransfer(
                     Socket().use { socket ->
                         socket.connect(InetSocketAddress(host, port), socketTimeoutMs)
                         socket.soTimeout = socketTimeoutMs
+                        socket.sendBufferSize = SOCKET_BUFFER_SIZE_BYTES
+                        socket.receiveBufferSize = SOCKET_BUFFER_SIZE_BYTES
                         socket.tcpNoDelay = true
                         val session = AuthenticatedPeerHandshake.exchange(
                             socket.getInputStream(),
@@ -364,7 +368,9 @@ class SecureChunkedFileTransfer(
                                 var session: EphemeralSecureSession? = null
                                 try {
                                     socket.soTimeout = socketTimeoutMs
-                                    socket.tcpNoDelay = true
+                                    socket.sendBufferSize = SOCKET_BUFFER_SIZE_BYTES
+                        socket.receiveBufferSize = SOCKET_BUFFER_SIZE_BYTES
+                        socket.tcpNoDelay = true
                                     val ip = socket.inetAddress.hostAddress ?: "unknown"
                                     session = sessionForClient(ip, socket)
                                         ?: throw SecurityException("No authenticated session for $ip")
@@ -648,7 +654,8 @@ class SecureChunkedFileTransfer(
     }
 
     companion object {
-        const val DEFAULT_CHUNK_SIZE_BYTES = 64 * 1024
+        const val DEFAULT_CHUNK_SIZE_BYTES = 1024 * 1024
+        private const val SOCKET_BUFFER_SIZE_BYTES = 1024 * 1024
         const val MAX_CHUNK_SIZE_BYTES = 1024 * 1024
         const val DEFAULT_MAX_FILE_SIZE_BYTES = 2L * 1024 * 1024 * 1024
         const val DEFAULT_SOCKET_TIMEOUT_MS = 30_000

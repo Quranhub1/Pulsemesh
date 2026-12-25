@@ -126,10 +126,6 @@ class WifiDirectController(
         if (closed) return
         val mgr = manager ?: return onStatus("Wi-Fi Direct is unavailable")
         val ch = channel ?: return onStatus("Wi-Fi Direct is unavailable")
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            onStatus("Automatic QR pairing requires Android 10 or later; use Discover and Connect on this device")
-            return
-        }
         if (operationInFlight) {
             onStatus("Wi-Fi Direct is busy; wait for the current operation to finish")
             return
