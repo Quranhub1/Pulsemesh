@@ -1122,15 +1122,13 @@ class MainActivity : ComponentActivity() {
       wifiStatus = "Start the secure receiver on the Wi-Fi Direct group owner device"
       return
     }
-    requireNotificationPermission {
-      TransferSession.startReceiver(
-        this,
-        outputDir = sharedDirectory,
-        trustedFingerprintsProvider = { TrustedPeerRegistry(this).trustedFingerprints().toSet() },
-        cipher = sharedFileCipher
-      )
-      wifiStatus = "Authenticated receiver started in foreground"
-    }
+    TransferSession.startReceiver(
+      this,
+      outputDir = sharedDirectory,
+      trustedFingerprintsProvider = { TrustedPeerRegistry(this).trustedFingerprints().toSet() },
+      cipher = sharedFileCipher
+    )
+    wifiStatus = TransferSession.state.value.status
   }
 
   private fun stopSecureReceive() {
@@ -1141,11 +1139,12 @@ class MainActivity : ComponentActivity() {
   private fun sendSharedFile(file: File) {
     val host = wifiGroupOwnerAddress
     val expectedFingerprint = trustedPeerFingerprint
-    if (host.isBlank() || isWifiGroupOwner || expectedFingerprint.isBlank()) return
-    requireNotificationPermission {
-      TransferSession.sendFile(this, file, host, expectedFingerprint, sharedFileCipher)
-      wifiStatus = "Secure transfer started: " + file.name
+    if (host.isBlank() || isWifiGroupOwner || expectedFingerprint.isBlank()) {
+      wifiStatus = "Cannot send: connect as a Wi-Fi Direct client and select a trusted group-owner fingerprint"
+      return
     }
+    TransferSession.sendFile(this, file, host, expectedFingerprint, sharedFileCipher)
+    wifiStatus = TransferSession.state.value.status
   }
 
   private fun scanPortalQr() {
@@ -1496,7 +1495,7 @@ class MainActivity : ComponentActivity() {
               suffix++
             }
             val plainTemporary = File(filesDir, "share-import-${UUID.randomUUID()}.plain")
-            val encryptedTemporary = File(sharedDirectory, "$destination.name.encrypting")
+            val encryptedTemporary = File(sharedDirectory, "${destination.name}.encrypting")
             val input = contentResolver.openInputStream(uri) ?: error("Cannot open selected file")
             try {
               input.use { source ->
