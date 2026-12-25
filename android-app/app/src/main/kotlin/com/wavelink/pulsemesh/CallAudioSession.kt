@@ -2,6 +2,8 @@ package com.wavelink.pulsemesh
 
 import android.content.Context
 import android.media.AudioManager
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioDeviceInfo
 import android.os.Build
 import com.wavelink.voice.UdpVoiceEngine
@@ -30,17 +32,23 @@ internal class CallAudioSession(
             onFocusLost(IllegalStateException("Voice audio focus was permanently lost"))
         }
     }
+    private val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+        .setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+        )
+        .setOnAudioFocusChangeListener(focusListener)
+        .setWillPauseWhenDucked(true)
+        .build()
     private var focusGranted = false
 
     @Synchronized
     fun start() {
         check(!closed.get()) { "Audio session is already closed" }
         audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
-        val result = audioManager.requestAudioFocus(
-            focusListener,
-            AudioManager.STREAM_VOICE_CALL,
-            AudioManager.AUDIOFOCUS_GAIN
-        )
+        val result = audioManager.requestAudioFocus(focusRequest)
         if (result != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
             close()
             throw IllegalStateException("Android did not grant voice-call audio focus")
@@ -108,7 +116,7 @@ internal class CallAudioSession(
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         if (focusGranted) {
-            runCatching { audioManager.abandonAudioFocus(focusListener) }
+            runCatching { audioManager.abandonAudioFocusRequest(focusRequest) }
             focusGranted = false
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
