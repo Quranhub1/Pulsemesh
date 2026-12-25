@@ -95,8 +95,8 @@ object CallSession {
                     }
                 }
             )
-            manager = created
             created.start()
+            manager = created
             created
         }.onFailure { error ->
             _state.update {
