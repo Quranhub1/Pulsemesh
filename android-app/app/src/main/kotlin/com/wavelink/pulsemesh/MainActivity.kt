@@ -179,6 +179,12 @@ class MainActivity : ComponentActivity() {
     if (uris.isNotEmpty()) copySelectedFiles(uris, sendAfterImport = true)
   }
 
+  override fun onDestroy() {
+    pairingServer?.close()
+    pairingServer = null
+    super.onDestroy()
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     relayPeers.addAll(relayPeerStore.load())
