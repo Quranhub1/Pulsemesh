@@ -28,6 +28,7 @@ class QrScannerActivity : ComponentActivity() {
     private lateinit var barcodeScanner: BarcodeScanner
     private val resultSent = AtomicBoolean(false)
 
+    @ExperimentalGetImage
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
