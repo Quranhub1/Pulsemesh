@@ -181,7 +181,7 @@ object TransferSession {
         }
 
         val jobs = entries.zip(validFiles).map { (entry, file) ->
-            entry.id to scope.launch(kotlinx.coroutines.CoroutineStart.LAZY) {
+            entry.id to scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
                 try {
                     sendSlots.withPermit {
                         updateFile(entry.id) { it.copy(status = "Connecting") }
