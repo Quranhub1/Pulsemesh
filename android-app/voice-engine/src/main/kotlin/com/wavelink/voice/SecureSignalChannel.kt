@@ -33,16 +33,27 @@ class SecureSignalChannel private constructor(
         output.flush()
     }
 
-    /** Returns null on a clean close/EOF; throws on protocol/authentication failures. */
-    fun receive(): CallSignal? {
-        val length = try {
-            input.readInt()
-        } catch (_: EOFException) {
-            return null
+    /**
+     * Returns null on a clean close/EOF; throws on protocol/authentication failures.
+     * A positive timeout bounds this read only; zero preserves an indefinite connected-call read.
+     */
+    @Synchronized
+    fun receive(timeoutMs: Int = 0): CallSignal? {
+        require(timeoutMs >= 0) { "Receive timeout cannot be negative" }
+        val previousTimeout = socket.soTimeout
+        if (timeoutMs > 0) socket.soTimeout = timeoutMs
+        try {
+            val length = try {
+                input.readInt()
+            } catch (_: EOFException) {
+                return null
+            }
+            require(length in MIN_FRAME_BYTES..MAX_FRAME_BYTES) { "Invalid call signaling frame length" }
+            val encrypted = ByteArray(length).also(input::readFully)
+            return CallSignal.decode(session.decrypt(encrypted))
+        } finally {
+            if (!socket.isClosed) socket.soTimeout = previousTimeout
         }
-        require(length in MIN_FRAME_BYTES..MAX_FRAME_BYTES) { "Invalid call signaling frame length" }
-        val encrypted = ByteArray(length).also(input::readFully)
-        return CallSignal.decode(session.decrypt(encrypted))
     }
 
     /** The authenticated session backing this channel; also used for voice media. */
