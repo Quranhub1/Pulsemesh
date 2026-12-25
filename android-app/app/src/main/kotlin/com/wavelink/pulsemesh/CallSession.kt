@@ -17,7 +17,9 @@ import com.wavelink.voice.LogarithmicCodec
 import com.wavelink.voice.PcmCodec
 import com.wavelink.voice.OpusAudioCodec
 import com.wavelink.voice.VoiceCallHandle
+import java.net.DatagramSocket
 import java.net.Inet4Address
+import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -207,7 +209,7 @@ object CallSession {
             return false
         }
         val current = ensure(context) ?: return false
-        val localIp = wifiDirectIpv4()
+        val localIp = wifiDirectIpv4(host)
         if (localIp == null) {
             _state.update { it.copy(status = "No Wi-Fi Direct interface address is available for voice", active = false) }
             return false
@@ -255,25 +257,40 @@ object CallSession {
      * Voice signaling advertises the sender address to the remote group owner. Prefer the
      * Wi-Fi Direct interface; a normal Wi-Fi/mobile address is not routable across the P2P group.
      */
-    private fun wifiDirectIpv4(): String? = runCatching {
-        val interfaces = NetworkInterface.getNetworkInterfaces() ?: return@runCatching null
-        val candidates = mutableListOf<String>()
-        while (interfaces.hasMoreElements()) {
-            val network = interfaces.nextElement()
-            if (!network.isUp || network.isLoopback) continue
-            val p2pInterface = network.name.contains("p2p", ignoreCase = true)
-            val addresses = network.inetAddresses
-            while (addresses.hasMoreElements()) {
-                val address = addresses.nextElement()
-                if (address is Inet4Address && !address.isLoopbackAddress) {
-                    val value = address.hostAddress ?: continue
-                    if (value.startsWith("192.168.49.")) return@runCatching value
-                    if (p2pInterface) candidates += value
+    private fun wifiDirectIpv4(peerHost: String): String? {
+        // Ask Android's routing table which local interface reaches this exact peer.
+        // Wi-Fi Direct interface names and subnets vary across OEMs; hard-coding
+        // 192.168.49.x or requiring an interface name containing "p2p" fails on some phones.
+        val routedAddress = runCatching {
+            DatagramSocket().use { socket ->
+                socket.connect(InetSocketAddress(peerHost, MeshProtocol.DEFAULT_CONTROL_TCP_PORT))
+                (socket.localAddress as? Inet4Address)
+                    ?.takeIf { !it.isLoopbackAddress && !it.isAnyLocalAddress }
+                    ?.hostAddress
+            }
+        }.getOrNull()
+        if (!routedAddress.isNullOrBlank()) return routedAddress
+
+        // Retain interface enumeration as a fallback for devices with unusual routing behavior.
+        return runCatching {
+            val interfaces = NetworkInterface.getNetworkInterfaces() ?: return@runCatching null
+            val candidates = mutableListOf<String>()
+            while (interfaces.hasMoreElements()) {
+                val network = interfaces.nextElement()
+                if (!network.isUp || network.isLoopback) continue
+                val p2pInterface = network.name.contains("p2p", ignoreCase = true)
+                val addresses = network.inetAddresses
+                while (addresses.hasMoreElements()) {
+                    val address = addresses.nextElement()
+                    if (address is Inet4Address && !address.isLoopbackAddress) {
+                        val value = address.hostAddress ?: continue
+                        if (p2pInterface) candidates += value
+                    }
                 }
             }
-        }
-        candidates.firstOrNull()
-    }.getOrNull()
+            candidates.firstOrNull()
+        }.getOrNull()
+    }
 
     @Synchronized
     fun accept(incoming: IncomingCall) {
@@ -283,12 +300,20 @@ object CallSession {
             ensureForeground(context)
             val accepted = ensure(context)?.acceptIncoming(incoming, MeshProtocol.DEFAULT_VOICE_UDP_PORT) == true
             if (!accepted) {
-                _state.update {
-                    it.copy(
-                        status = "Could not accept the incoming call. Check microphone permission and peer availability.",
-                        active = false,
-                        incoming = null
-                    )
+                _state.update { current ->
+                    // createVoiceCall may already have reported a concrete audio/network error.
+                    // Do not overwrite that diagnostic with the old generic acceptance message.
+                    if (current.status.startsWith("Call failed:") ||
+                        current.status.startsWith("Could not start") ||
+                        current.status.startsWith("Voice call")) {
+                        current.copy(active = false, incoming = null)
+                    } else {
+                        current.copy(
+                            status = "Could not accept the incoming call. Check microphone permission and peer availability.",
+                            active = false,
+                            incoming = null
+                        )
+                    }
                 }
             }
         } catch (error: Exception) {
