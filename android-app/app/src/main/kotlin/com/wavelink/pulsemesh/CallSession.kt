@@ -49,6 +49,7 @@ object CallSession {
 
     private var manager: CallManager? = null
     private var appContext: Context? = null
+    private var outgoingRingtone: OutgoingCallRingtone? = null
     private var peerDiscovery: CallPeerDiscovery? = null
     private var peerExpiryExecutor: ScheduledExecutorService? = null
     private var peerExpiryTask: ScheduledFuture<*>? = null
@@ -61,6 +62,7 @@ object CallSession {
         if (existing != null) return existing
         val app = context.applicationContext
         return runCatching {
+            if (outgoingRingtone == null) outgoingRingtone = OutgoingCallRingtone(app)
             val identity = AndroidPeerIdentityStore().getOrCreate()
             val created = CallManager(
                 localShortId = computeLocalPeerShortId(app),
@@ -69,6 +71,8 @@ object CallSession {
                 identityPublicKey = identity.public,
                 trustedFingerprintForClient = { null },
                 createVoiceCall = { host, shortId, session, udpPort, codecId, sampleRateHz, onError ->
+                    // Release ringback focus before the live communication session requests focus.
+                    outgoingRingtone?.stop()
                     val codec = when (codecId) {
                         0 -> PcmCodec()
                         1 -> LogarithmicCodec()
@@ -115,6 +119,11 @@ object CallSession {
                     }
                 },
                 onState = { newState ->
+                    when (newState) {
+                        CallState.Idle, is CallState.Connected, is CallState.Ended ->
+                            outgoingRingtone?.stop()
+                        is CallState.Ringing -> runCatching { outgoingRingtone?.start() }
+                    }
                     _state.update { old ->
                         when (newState) {
                             CallState.Idle -> UiState("Voice idle", null, false)
@@ -140,6 +149,7 @@ object CallSession {
                     runCatching { TrustedPeerRegistry(app).trustedFingerprints().toSet() }.getOrDefault(emptySet())
                 },
                 onError = { error ->
+                    outgoingRingtone?.stop()
                     _state.update {
                         it.copy(
                             status = "Call failed: " + (error.message ?: error.javaClass.simpleName),
@@ -244,6 +254,7 @@ object CallSession {
             )
             AdaptiveTransportRuntime.choose(TransferIntent.VOICE)
         } else {
+            outgoingRingtone?.stop()
             AdaptiveTransportRuntime.recordFailure(MeshTransport.WIFI_DIRECT)
             AdaptiveTransportRuntime.choose(TransferIntent.VOICE)
             _state.update { it.copy(status = "Voice call could not start. Check the selected peer and active call state.", active = false) }
@@ -348,6 +359,7 @@ object CallSession {
 
     @Synchronized
     fun decline(incoming: IncomingCall, reason: String = "declined") {
+        outgoingRingtone?.stop()
         val current = ensure(appContext ?: return) ?: return
         _state.update { it.copy(incoming = null, active = false) }
         current.declineIncoming(incoming, reason)
@@ -393,6 +405,7 @@ object CallSession {
     }
 
     fun stopIfIdle(context: Context) {
+        outgoingRingtone?.stop()
         val app = context.applicationContext
         if (_state.value.active || _state.value.incoming != null) return
         manager?.let { runCatching { it.close() } }
@@ -406,6 +419,7 @@ object CallSession {
     }
 
     fun stop(context: Context) {
+        outgoingRingtone?.stop()
         val app = context.applicationContext
         manager?.let { runCatching { it.close() } }
         manager = null
@@ -418,6 +432,7 @@ object CallSession {
     }
 
     internal fun onManagerClosed() {
+        outgoingRingtone?.stop()
         manager = null
         peerDiscovery?.close()
         peerDiscovery = null
