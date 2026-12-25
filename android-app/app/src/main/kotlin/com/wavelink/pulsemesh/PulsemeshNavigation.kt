@@ -317,6 +317,7 @@ fun PulsemeshNavigation(
                                 Text(callStatus)
                                 Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text("Wi-Fi Direct: " + if (wifiGroupOwnerAddress.isBlank()) "not connected" else wifiGroupOwnerAddress)
+                                Button(onDiscoverWifi, Modifier.fillMaxWidth()) { Text("Refresh nearby Wi-Fi Direct devices") }
                                 Text("Select the device you want to call", style = MaterialTheme.typography.titleMedium)
                                 if (wifiPeers.isEmpty()) {
                                     Text("No Wi-Fi Direct peers found. Discover peers from Device discovery first.", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -380,13 +381,14 @@ fun PulsemeshNavigation(
                             }
                             "sharing" -> {
                                 Text(transferStatus)
+                                Text(wifiStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text("Choose the action for this phone:", style = MaterialTheme.typography.titleMedium)
                                 Button(onSendFiles, Modifier.fillMaxWidth(),
                                     enabled = wifiGroupOwnerAddress.isNotBlank() && !isWifiGroupOwner && selectedFingerprint.isNotBlank()) {
                                     Text("Send File")
                                 }
                                 Button(onStartReceiver, Modifier.fillMaxWidth(),
-                                    enabled = isWifiGroupOwner && !receiverActive) {
+                                    enabled = !receiverActive) {
                                     Text(if (receiverActive) "Receive File — waiting" else "Receive File")
                                 }
                                 if (receiverActive) {
