@@ -38,6 +38,14 @@ goodput from completed secure LAN file transfers, failure penalties, explicit ad
 and a 30-second default stale window. Three consecutive failures mark an observed route unavailable;
 a later successful transfer restores it. Unknown transports are not presumed healthy.
 
+`NearbyConnectionsTransport` marks its route available only after a connection result succeeds; peer
+advertising and endpoint discovery do not count as an established transport. It tracks multiple
+connected endpoints so one peer disconnecting does not incorrectly mark all Nearby links offline.
+`WifiDirectController` marks `WIFI_DIRECT` available only after Android reports a formed P2P group,
+records the connection-attempt duration, and marks it unavailable when the group disappears or
+the system channel is interrupted. Closing the UI controller alone does not claim that the radio
+group disconnected.
+
 `AdaptiveTransportCoordinator` maintains independent route preferences by `TransferIntent`, and
 requires a challenger to remain preferred for multiple observations before switching away from a
 healthy route. If the active route disappears, it recommends the best remaining eligible route
