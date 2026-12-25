@@ -14,6 +14,7 @@ data class DiscoveredCallPeer(
     val signalPort: Int,
     val fingerprint: String,
     val label: String = "Pulsemesh " + fingerprint.take(8),
+    val pairingPort: Int = PairingRequestServer.PORT,
     val lastSeenMs: Long = System.currentTimeMillis()
 )
 
@@ -26,7 +27,7 @@ class CallPeerDiscovery(
     @Volatile private var socket: DatagramSocket? = null
     @Volatile private var worker: Thread? = null
 
-    fun start(localFingerprint: String) {
+    fun start(localFingerprint: String, deviceName: String = "Pulsemesh device", pairingPort: Int = PairingRequestServer.PORT) {
         require(localFingerprint.matches(Regex("(?i)[0-9a-f]{64}"))) { "Invalid local identity fingerprint" }
         if (!running.compareAndSet(false, true)) return
         worker = Thread({
@@ -36,7 +37,8 @@ class CallPeerDiscovery(
                     bind(InetSocketAddress(DISCOVERY_PORT))
                 }
                 socket = udp
-                val payload = "$MAGIC|$signalPort|$localFingerprint".toByteArray(StandardCharsets.US_ASCII)
+                val encodedName = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(deviceName.trim().take(48).toByteArray(StandardCharsets.UTF_8))
+                val payload = "$MAGIC|$signalPort|$localFingerprint|$pairingPort|$encodedName".toByteArray(StandardCharsets.US_ASCII)
                 val buffer = ByteArray(512)
                 while (running.get()) {
                     broadcast(udp, payload)
