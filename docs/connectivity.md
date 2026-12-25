@@ -53,8 +53,9 @@ authentication, chunk integrity, resume offsets and final SHA-256 validation.
 ### Voice telemetry
 
 `CallSession` measures outgoing authenticated call setup duration for `WIFI_DIRECT`. Periodic
-jitter-buffer metric callbacks refresh route availability while the media path remains active;
-voice engine failures add a failure penalty. Jitter, concealed frames, late/duplicate drops and
+jitter-buffer metric callbacks refresh route availability only when the received-packet counter
+advances; a quiet player thread cannot keep a dead network route healthy. I/O failures in the voice
+media engine add a failure penalty. Jitter, concealed frames, late/duplicate drops and
 overflow drops remain media-quality indicators, not fabricated network RTT measurements.
 Incoming calls are not yet assigned an independently measured setup-latency sample.
 
