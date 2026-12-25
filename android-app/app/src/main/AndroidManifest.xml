@@ -22,6 +22,7 @@
  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
  <application android:allowBackup="false" android:label="Pulsemesh" android:supportsRtl="true" android:icon="@drawable/pulsemesh_logo" android:roundIcon="@drawable/pulsemesh_logo" android:theme="@style/Theme.Pulsemesh" android:usesCleartextTraffic="true">
   <activity android:name=".QrScannerActivity" android:exported="false" />
+  <activity android:name=".PortalBrowserActivity" android:exported="false" />
   <activity android:name=".MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter></activity>
   <service android:name=".RelayService" android:exported="false" android:foregroundServiceType="dataSync" />
   <service android:name=".CallService" android:exported="false" android:foregroundServiceType="microphone" />

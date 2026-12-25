@@ -1401,9 +1401,11 @@ class MainActivity : ComponentActivity() {
       }
       pendingPortalUrl = ""
       if (reachable) {
-        wifiStatus = "Connected to host and portal verified. Opening browser…"
-        runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
-          .onFailure { wifiStatus = "Connected to host, but no browser is available" }
+        wifiStatus = "Connected to host and portal verified. Opening Pulsemesh local portal…"
+        runCatching {
+          startActivity(Intent(this@MainActivity, PortalBrowserActivity::class.java)
+            .putExtra(PortalBrowserActivity.EXTRA_URL, uri.toString()))
+        }.onFailure { wifiStatus = "Connected to host, but the local portal could not be opened: ${it.message ?: "unknown error"}" }
       } else {
         wifiStatus = "Wi-Fi Direct group formed, but host portal verification failed. Check that both devices show the same group."
       }
