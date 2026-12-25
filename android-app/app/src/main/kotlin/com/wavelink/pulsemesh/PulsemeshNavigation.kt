@@ -271,9 +271,9 @@ fun PulsemeshNavigation(
                                 Button({ scanning = true; onDiscover() }, Modifier.fillMaxWidth()) { Text("Scan Bluetooth devices") }
                                 Button({ scanning = true; onDiscoverWifi() }, Modifier.fillMaxWidth()) { Text("Discover Wi-Fi Direct peers") }
                                 Button(onHostWifiDirect, Modifier.fillMaxWidth()) { Text("Create Wi-Fi Direct group & show QR") }
-                                Button(onScanPortal, Modifier.fillMaxWidth()) { Text("Scan Wi-Fi Direct pairing QR") }
+                                Button(onScanPortal, Modifier.fillMaxWidth()) { Text("📷 Scan QR to connect this device") }
                                 if (wifiPairingQr.isNotBlank()) {
-                                    Text("Scan this pairing code from the second device to join this Wi-Fi Direct group:")
+                                    Text("Host pairing code — scan it from the second device:")
                                     PortalQrCode(wifiPairingQr)
                                     Text("The QR contains the temporary Wi-Fi Direct passphrase and portal access token. Share it only with the intended device.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
