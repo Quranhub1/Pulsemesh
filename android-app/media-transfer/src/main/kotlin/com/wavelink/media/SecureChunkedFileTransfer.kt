@@ -87,8 +87,8 @@ class SecureChunkedFileTransfer(
             socket.connect(InetSocketAddress(host, port), socketTimeoutMs)
             socket.soTimeout = socketTimeoutMs
             socket.sendBufferSize = SOCKET_BUFFER_SIZE_BYTES
-            socket.receiveBufferSize = SOCKET_BUFFER_SIZE_BYTES
-            socket.tcpNoDelay = true
+                        socket.receiveBufferSize = SOCKET_BUFFER_SIZE_BYTES
+                        socket.tcpNoDelay = true
             sendConnectedFile(
                 socket = socket,
                 source = SendSource(file, cipher, aadForFile(file)),
@@ -140,8 +140,8 @@ class SecureChunkedFileTransfer(
                         socket.connect(InetSocketAddress(host, port), socketTimeoutMs)
                         socket.soTimeout = socketTimeoutMs
                         socket.sendBufferSize = SOCKET_BUFFER_SIZE_BYTES
-            socket.receiveBufferSize = SOCKET_BUFFER_SIZE_BYTES
-            socket.tcpNoDelay = true
+                        socket.receiveBufferSize = SOCKET_BUFFER_SIZE_BYTES
+                        socket.tcpNoDelay = true
                         val session = AuthenticatedPeerHandshake.exchange(
                             socket.getInputStream(),
                             socket.getOutputStream(),
@@ -369,8 +369,8 @@ class SecureChunkedFileTransfer(
                                 try {
                                     socket.soTimeout = socketTimeoutMs
                                     socket.sendBufferSize = SOCKET_BUFFER_SIZE_BYTES
-            socket.receiveBufferSize = SOCKET_BUFFER_SIZE_BYTES
-            socket.tcpNoDelay = true
+                        socket.receiveBufferSize = SOCKET_BUFFER_SIZE_BYTES
+                        socket.tcpNoDelay = true
                                     val ip = socket.inetAddress.hostAddress ?: "unknown"
                                     session = sessionForClient(ip, socket)
                                         ?: throw SecurityException("No authenticated session for $ip")
