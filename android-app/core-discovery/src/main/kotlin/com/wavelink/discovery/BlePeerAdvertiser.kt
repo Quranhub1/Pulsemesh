@@ -28,10 +28,10 @@ class BlePeerAdvertiser(
     private var advertising = false
 
     @Synchronized
-    fun start(peerShortId: Int, capabilities: Int, batteryPercent: Int) {
+    fun start(peerShortId: Int, capabilities: Int, batteryPercent: Int, deviceName: String = "") {
         if (activeCallback != null) return
 
-        val payload = BlePeerAdvertisement(peerShortId, capabilities, batteryPercent).toBytes()
+        val payload = BlePeerAdvertisement(peerShortId, capabilities, batteryPercent, deviceName).toBytes()
         val settings = AdvertiseSettings.Builder()
             .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_BALANCED)
             .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM)
