@@ -166,6 +166,7 @@ fun PulsemeshNavigation(
     isWifiGroupOwner: Boolean, callStatus: String, incomingCall: com.wavelink.voice.IncomingCall?,
     transferStatus: String, receivedCount: Int, receiverActive: Boolean,
     wifiPeers: List<android.net.wifi.p2p.WifiP2pDevice>, selectedCallPeerAddress: String, selectedCallPeerName: String,
+    callPeers: List<DiscoveredCallPeer>, selectedCallPeerFingerprint: String, onSelectCallPeer: (String) -> Unit,
     discoveredPeers: List<PulsemeshPeerUiItem>,
     trustedPeers: List<Pair<String, String>>, selectedFingerprint: String,
     trustedLabelInput: String, trustedFingerprintInput: String, relayRunning: Boolean,
@@ -316,33 +317,33 @@ fun PulsemeshNavigation(
                             "calls" -> {
                                 Text(callStatus)
                                 Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("Wi-Fi Direct: " + if (wifiGroupOwnerAddress.isBlank()) "not connected" else wifiGroupOwnerAddress)
                                 Button(onDiscoverWifi, Modifier.fillMaxWidth()) { Text("Refresh nearby Wi-Fi Direct devices") }
-                                Text("Select the device you want to call", style = MaterialTheme.typography.titleMedium)
-                                if (wifiPeers.isEmpty()) {
-                                    Text("No Wi-Fi Direct peers found. Discover peers from Device discovery first.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Available secure-call devices (" + callPeers.size + ")", style = MaterialTheme.typography.titleMedium)
+                                Text("Select a discovered device. Only devices whose fingerprints you have verified and trusted can be called.",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (callPeers.isEmpty()) {
+                                    Text("No call peers discovered yet. Keep Pulsemesh open on both devices on the same Wi-Fi Direct or local network.")
                                 } else {
-                                    wifiPeers.forEach { peer ->
-                                        val peerName = peer.deviceName.ifBlank { peer.deviceAddress }
-                                        Card(colors = CardDefaults.cardColors(containerColor = if (selectedCallPeerAddress == peer.deviceAddress) Color(0xFF174C50) else Color(0xFF122743))) {
-                                            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    callPeers.forEach { peer ->
+                                        val trusted = trustedPeers.any { it.first.equals(peer.fingerprint, ignoreCase = true) }
+                                        Card(colors = CardDefaults.cardColors(containerColor = if (selectedCallPeerFingerprint.equals(peer.fingerprint, true)) Color(0xFF174C50) else Color(0xFF122743))) {
+                                            Row(Modifier.fillMaxWidth().clickable { onSelectCallPeer(peer.fingerprint) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                                 Column(Modifier.weight(1f)) {
-                                                    Text(peerName, fontWeight = FontWeight.SemiBold)
-                                                    Text(peer.deviceAddress, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                    Text(if (peer.status == android.net.wifi.p2p.WifiP2pDevice.CONNECTED) "Connected" else "Available",
-                                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                    Text(trustedPeers.firstOrNull { it.first.equals(peer.fingerprint, true) }?.second ?: peer.label, fontWeight = FontWeight.SemiBold)
+                                                    Text(peer.host + ":" + peer.signalPort, style = MaterialTheme.typography.bodySmall)
+                                                    Text(if (trusted) "Verified device" else "Not trusted — verify fingerprint first",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = if (trusted) Color(0xFF65E7D2) else MaterialTheme.colorScheme.error)
+                                                    Text(peer.fingerprint, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                 }
-                                                TextButton({ onSelectCallPeer(peer) }) {
-                                                    Text(if (selectedCallPeerAddress == peer.deviceAddress) "Selected" else "Select & connect")
-                                                }
+                                                Text(if (selectedCallPeerFingerprint.equals(peer.fingerprint, true)) "Selected" else "Select")
                                             }
                                         }
                                     }
                                 }
-                                Text("Selected: " + selectedCallPeerName.ifBlank { "No device selected" }, color = MaterialTheme.colorScheme.primary)
-                                Text("Verify and select the matching trusted fingerprint before calling.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Button(onCall, Modifier.fillMaxWidth(),
-                                    enabled = selectedCallPeerAddress.isNotBlank() && wifiGroupOwnerAddress.isNotBlank() && selectedFingerprint.isNotBlank()) {
+                                val selectedPeer = callPeers.firstOrNull { it.fingerprint.equals(selectedCallPeerFingerprint, true) }
+                                val selectedTrusted = selectedPeer != null && trustedPeers.any { it.first.equals(selectedPeer.fingerprint, true) }
+                                Button(onCall, Modifier.fillMaxWidth(), enabled = selectedPeer != null && selectedTrusted) {
                                     Text("Start secure voice call")
                                 }
                                 incomingCall?.let { incoming ->
