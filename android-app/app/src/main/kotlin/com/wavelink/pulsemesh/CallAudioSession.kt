@@ -4,7 +4,8 @@ import android.content.Context
 import android.media.AudioManager
 import com.wavelink.voice.UdpVoiceEngine
 import com.wavelink.voice.VoiceCallHandle
-import java.util.concurrent.atomic.AtomicBoolean\nimport kotlin.math.roundToInt
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.roundToInt
 
 /**
  * Owns Android's communication audio focus and mode for exactly one voice session.
