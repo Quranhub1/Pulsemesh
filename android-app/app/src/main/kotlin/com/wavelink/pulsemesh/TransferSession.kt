@@ -285,7 +285,7 @@ object TransferSession {
         }
     }
 
-    val sendActive: Boolean get() = sendJobs.values.any { it.isActive }
+    val sendActive: Boolean get() = sendJobs.isNotEmpty()
 
     private fun ensureForeground(app: Context) {
         ContextCompat.startForegroundService(
