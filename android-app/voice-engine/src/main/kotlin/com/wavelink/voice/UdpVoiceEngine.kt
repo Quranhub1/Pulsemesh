@@ -208,14 +208,19 @@ class UdpVoiceEngine(
                         activeRecorder.startRecording()
 
                         while (running.get() && !Thread.currentThread().isInterrupted) {
-                            val read = activeRecorder.read(pcmBuffer, 0, pcmBuffer.size)
-                            if (read < 0) {
-                                throw IllegalStateException("AudioRecord read failed: $read")
+                            var filled = 0
+                            while (filled < pcmBuffer.size && running.get() &&
+                                !Thread.currentThread().isInterrupted) {
+                                val read = activeRecorder.read(pcmBuffer, filled, pcmBuffer.size - filled)
+                                if (read < 0) {
+                                    throw IllegalStateException("AudioRecord read failed: $read")
+                                }
+                                if (read == 0) continue
+                                filled += read
                             }
-                            if (read == 0) continue
-                            val pcmLength = read - (read % BYTES_PER_SAMPLE)
-                            if (pcmLength == 0) continue
-                            val encoded = codec.encode(pcmBuffer.copyOf(pcmLength))
+                            if (!running.get() || Thread.currentThread().isInterrupted) break
+                            if (filled != pcmBuffer.size) continue
+                            val encoded = codec.encode(pcmBuffer.copyOf())
 
                             val header = MeshHeader(
                                 type = MeshProtocol.TYPE_VOICE_FRAME,
