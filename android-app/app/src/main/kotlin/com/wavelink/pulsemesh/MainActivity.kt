@@ -1322,7 +1322,7 @@ class MainActivity : ComponentActivity() {
               socket.soTimeout = 2_000
               val token = uri.getQueryParameter("token").orEmpty()
               if (token.isBlank()) error("Pairing URL has no portal token")
-              val request = "GET /?token=$token HTTP/1.1\\r\\nHost: " + uri.host + "\\r\\nConnection: close\\r\\n\\r\\n"
+              val request = "GET /?token=$token HTTP/1.1\r\nHost: " + uri.host + "\r\nConnection: close\r\n\r\n"
               socket.getOutputStream().write(request.toByteArray(Charsets.US_ASCII))
               socket.getOutputStream().flush()
               socket.getInputStream().bufferedReader().readLine().orEmpty().startsWith("HTTP/1.1 200")
