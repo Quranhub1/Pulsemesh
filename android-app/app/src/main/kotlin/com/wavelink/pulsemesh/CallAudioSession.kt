@@ -11,7 +11,8 @@ import kotlin.math.roundToInt
 
 /**
  * Owns Android's communication audio focus and mode for exactly one voice session.
- * Uses the API-26-compatible focus overload so Android 8.1 devices remain supported.
+ * Voice calls request long-lived focus; transient focus interruptions do not tear down
+ * an otherwise healthy call.
  */
 internal class CallAudioSession(
     context: Context,
@@ -23,8 +24,10 @@ internal class CallAudioSession(
     private val previousSpeakerState = audioManager.isSpeakerphoneOn
     private val previousCommunicationDevice: AudioDeviceInfo? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) audioManager.communicationDevice else null
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
-        if (change <= AudioManager.AUDIOFOCUS_LOSS && !closed.get()) {
-            onFocusLost(IllegalStateException("Voice audio focus was lost (change=$change)"))
+        // Only permanent loss invalidates the call. A transient loss (navigation prompts,
+        // assistant overlays, etc.) must not be reported as a network/media failure.
+        if (change == AudioManager.AUDIOFOCUS_LOSS && !closed.get()) {
+            onFocusLost(IllegalStateException("Voice audio focus was permanently lost"))
         }
     }
     private var focusGranted = false
@@ -36,7 +39,7 @@ internal class CallAudioSession(
         val result = audioManager.requestAudioFocus(
             focusListener,
             AudioManager.STREAM_VOICE_CALL,
-            AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
+            AudioManager.AUDIOFOCUS_GAIN
         )
         if (result != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
             close()
