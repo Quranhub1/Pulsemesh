@@ -190,8 +190,8 @@ object ShakePairingCrypto {
         require(localHello.peerId.contentEquals(remoteHello.peerId).not()) {
             "Peer IDs must be unique"
         }
-        require(localHello.ephemeralPublicKey.contentEquals(verifiedRemoteEphemeralPublicKey).not()) {
-            "Remote ephemeral key must differ from local key"
+        require(MessageDigest.isEqual(remoteHello.ephemeralPublicKey, verifiedRemoteEphemeralPublicKey)) {
+            "Verified remote key must match the signed remote hello"
         }
         val initiatorHello = if (localHello.isInitiator) localHello else remoteHello
         val responderHello = if (localHello.isInitiator) remoteHello else localHello
