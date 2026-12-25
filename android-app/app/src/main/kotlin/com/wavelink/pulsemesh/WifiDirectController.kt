@@ -36,6 +36,7 @@ class WifiDirectController(
         if (!closed) {
             operationInFlight = false
             connectionPending = false
+            cancelPendingRetry()
             onStatus("Wi-Fi Direct system channel was interrupted; reconnecting…")
             channel = manager?.initialize(appContext, Looper.getMainLooper(), channelListener)
             if (channel == null) {
@@ -137,7 +138,6 @@ class WifiDirectController(
                 onStatus("Searching for nearby Wi-Fi Direct devices…")
                 requestPeers()
                 handler.postDelayed({ if (!closed) requestPeers() }, 2_000L)
-
             }
             override fun onFailure(reason: Int) {
                 operationInFlight = false
