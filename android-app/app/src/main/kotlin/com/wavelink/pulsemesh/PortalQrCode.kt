@@ -4,6 +4,9 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,7 +28,8 @@ fun PortalQrCode(value: String, modifier: Modifier = Modifier) {
         }
         Bitmap.createBitmap(pixels, 640, 640, Bitmap.Config.ARGB_8888)
     }
-    Box(modifier.background(Color.White, RoundedCornerShape(14.dp)).padding(10.dp)) {
+    Box(modifier.fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally)
+        .background(Color.White, RoundedCornerShape(14.dp)).padding(10.dp)) {
         Image(bitmap.asImageBitmap(), "QR code for the Pulsemesh local browser portal", Modifier.size(220.dp))
     }
 }
