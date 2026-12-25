@@ -166,7 +166,7 @@ fun PulsemeshNavigation(
     isWifiGroupOwner: Boolean, callStatus: String, incomingCall: com.wavelink.voice.IncomingCall?,
     transferStatus: String, receivedCount: Int, receiverActive: Boolean,
     wifiPeers: List<android.net.wifi.p2p.WifiP2pDevice>, selectedCallPeerAddress: String, selectedCallPeerName: String,
-    callPeers: List<DiscoveredCallPeer>, selectedCallPeerFingerprint: String, onSelectCallPeer: (String) -> Unit,
+    callPeers: List<DiscoveredCallPeer>, selectedCallPeerFingerprint: String, onSelectDiscoveredCallPeer: (String) -> Unit,
     discoveredPeers: List<PulsemeshPeerUiItem>,
     trustedPeers: List<Pair<String, String>>, selectedFingerprint: String,
     trustedLabelInput: String, trustedFingerprintInput: String, relayRunning: Boolean,
@@ -327,7 +327,7 @@ fun PulsemeshNavigation(
                                     callPeers.forEach { peer ->
                                         val trusted = trustedPeers.any { it.first.equals(peer.fingerprint, ignoreCase = true) }
                                         Card(colors = CardDefaults.cardColors(containerColor = if (selectedCallPeerFingerprint.equals(peer.fingerprint, true)) Color(0xFF174C50) else Color(0xFF122743))) {
-                                            Row(Modifier.fillMaxWidth().clickable { onSelectCallPeer(peer.fingerprint) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Row(Modifier.fillMaxWidth().clickable { onSelectDiscoveredCallPeer(peer.fingerprint) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                                 Column(Modifier.weight(1f)) {
                                                     Text(trustedPeers.firstOrNull { it.first.equals(peer.fingerprint, true) }?.second ?: peer.label, fontWeight = FontWeight.SemiBold)
                                                     Text(peer.host + ":" + peer.signalPort, style = MaterialTheme.typography.bodySmall)
