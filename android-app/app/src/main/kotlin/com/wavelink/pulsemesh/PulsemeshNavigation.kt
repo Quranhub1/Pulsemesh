@@ -203,6 +203,20 @@ fun PulsemeshNavigation(
         Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (page == "welcome") {
+                pendingPairingRequest?.let { request ->
+                    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF174C50))) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Device trust request", fontWeight = FontWeight.Bold)
+                            Text(request.deviceName + " wants to add this device to its trusted devices.")
+                            Text("SHA-256: " + request.fingerprint, style = MaterialTheme.typography.labelSmall)
+                            Text("From " + request.host + ". Approve only if you recognize this device.", style = MaterialTheme.typography.bodySmall)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button({ onRespondPairing(true) }) { Text("Confirm") }
+                                TextButton({ onRespondPairing(false) }) { Text("Reject") }
+                            }
+                        }
+                    }
+                }
                 Spacer(Modifier.weight(1f))
                 Image(painterResource(R.drawable.pulsemesh_logo), "Pulsemesh logo",
                     Modifier.size(156.dp).align(Alignment.CenterHorizontally))
