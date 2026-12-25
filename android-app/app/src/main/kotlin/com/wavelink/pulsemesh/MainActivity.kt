@@ -1631,7 +1631,7 @@ class MainActivity : ComponentActivity() {
       val battery = (getSystemService(Context.BATTERY_SERVICE) as BatteryManager)
         .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 } ?: 0
       val capabilities = (if (portalRunning) MeshProtocol.CAP_WEB_PORTAL or MeshProtocol.CAP_MEDIA_SHARE else 0)
-      current.start(localPeerShortId(), capabilities, battery)
+      current.start(localPeerShortId(), capabilities, battery, deviceName)
     }.onFailure {
       status = "BLE advertising unavailable: " + (it.message ?: "permission or adapter error")
     }
