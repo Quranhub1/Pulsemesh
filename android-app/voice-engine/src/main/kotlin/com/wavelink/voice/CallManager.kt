@@ -67,7 +67,7 @@ class CallManager(
     private val onIncoming: (IncomingCall) -> Unit,
     private val onError: (Exception) -> Unit,
     private val trustedFingerprintsForClient: ((clientIp: String) -> Set<String>)? = null,
-    private val incomingInviteTimeoutMs: Long = 60_000L
+    private val incomingInviteTimeoutMs: Long = 120_000L
 ) : Closeable {
     private data class ActiveCall(
         val callId: UUID,
@@ -128,7 +128,7 @@ class CallManager(
         udpPort: Int,
         codecId: Int,
         sampleRateHz: Int,
-        timeoutMs: Long = 15_000L
+        timeoutMs: Long = 120_000L
     ): Boolean {
         if (active.get() != null) {
             onError(IllegalStateException("Already in a call"))
