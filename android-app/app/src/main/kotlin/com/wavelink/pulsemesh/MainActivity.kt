@@ -93,6 +93,9 @@ class MainActivity : ComponentActivity() {
   private val trustedPeers = mutableStateListOf<Pair<String, String>>()
   private var wifiDirectController: WifiDirectController? = null
   private var wifiStatus by mutableStateOf("Wi-Fi Direct not started")
+  private var networkStatus by mutableStateOf("Network status: detecting")
+  private var networkMonitor: ConnectivityNetworkMonitor? = null
+  private var networkMonitorJob: Job? = null
   private var wifiGroupOwnerAddress by mutableStateOf("")
   private var wifiPairingQr by mutableStateOf("")
   private var pendingPortalUrl = ""
@@ -195,6 +198,7 @@ class MainActivity : ComponentActivity() {
           status = status,
           identityFingerprint = identityFingerprint,
           wifiStatus = wifiStatus,
+          networkStatus = networkStatus,
           wifiGroupOwnerAddress = wifiGroupOwnerAddress,
           isWifiGroupOwner = isWifiGroupOwner,
           callStatus = callUiState.status,
@@ -1506,6 +1510,17 @@ class MainActivity : ComponentActivity() {
 
   override fun onStart() {
     super.onStart()
+    networkMonitor?.close()
+    val monitor = ConnectivityNetworkMonitor(this)
+    networkMonitor = monitor
+    monitor.start()
+    networkMonitorJob?.cancel()
+    networkMonitorJob = lifecycleScope.launch {
+      monitor.state.collect { snapshot ->
+        val radios = snapshot.transports.joinToString(" + ").ifBlank { "no active network" }
+        networkStatus = "Networks: $radios • Internet: ${if (snapshot.validatedInternet) "available" else "not required / unavailable"}"
+      }
+    }
     if (wifiDirectController != null && hasWifiPermission()) runCatching { wifiDirectController?.start() }
     if (discoveryRequested && hasBluetoothPermissions()) startBleScan()
   }
@@ -1625,6 +1640,10 @@ class MainActivity : ComponentActivity() {
     nearbyTransport = null
     peerExpiryJob?.cancel()
     peerExpiryJob = null
+    networkMonitorJob?.cancel()
+    networkMonitorJob = null
+    networkMonitor?.close()
+    networkMonitor = null
     super.onStop()
   }
 
@@ -1638,6 +1657,9 @@ class MainActivity : ComponentActivity() {
     nearbyTransport?.close()
     nearbyTransport = null
     peerExpiryJob?.cancel()
+    networkMonitorJob?.cancel()
+    networkMonitor?.close()
+    networkMonitor = null
     CallSession.stopIfIdle(this)
     if (portalRunning) portal.close()
     super.onDestroy()
