@@ -166,7 +166,7 @@ fun PulsemeshNavigation(
     pendingPairingRequest: IncomingPairingRequest?, pairingStatus: String,
     onStartShakePairing: () -> Unit, shakePairingArmed: Boolean, shakePairingStatus: String,
     wifiStatus: String, wifiGroupOwnerAddress: String,
-    isWifiGroupOwner: Boolean, callStatus: String, callActive: Boolean, callQualityStatus: String, incomingCall: com.wavelink.voice.IncomingCall?, onEndCall: () -> Unit,
+    isWifiGroupOwner: Boolean, callStatus: String, callActive: Boolean, speakerphone: Boolean, callVolumePercent: Int, onToggleSpeakerphone: () -> Unit, onCallVolumeChange: (Int) -> Unit, callQualityStatus: String, incomingCall: com.wavelink.voice.IncomingCall?, onEndCall: () -> Unit,
     transferStatus: String, transferItems: List<TransferSession.FileProgress>, receivedCount: Int, receiverActive: Boolean,
     wifiPeers: List<android.net.wifi.p2p.WifiP2pDevice>, selectedCallPeerAddress: String, selectedCallPeerName: String,
     callPeers: List<DiscoveredCallPeer>, selectedCallPeerFingerprint: String, onSelectDiscoveredCallPeer: (String) -> Unit,
@@ -368,6 +368,32 @@ fun PulsemeshNavigation(
                                             )
                                             Text(callStatus, style = MaterialTheme.typography.titleMedium)
                                             Text("Encrypted peer-to-peer audio", style = MaterialTheme.typography.bodySmall)
+                                            if (callStatus.startsWith("In call with")) {
+                                                Row(
+                                                    Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Button(onToggleSpeakerphone, Modifier.weight(1f)) {
+                                                        Text(if (speakerphone) "Speaker on" else "Speaker off")
+                                                    }
+                                                    Text(if (speakerphone) "Loudspeaker" else "Earpiece / Bluetooth",
+                                                        style = MaterialTheme.typography.bodySmall)
+                                                }
+                                                Row(
+                                                    Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Text("Call volume", style = MaterialTheme.typography.bodyMedium)
+                                                    Text("$callVolumePercent%", style = MaterialTheme.typography.labelLarge)
+                                                }
+                                                Slider(
+                                                    value = callVolumePercent.toFloat(),
+                                                    onValueChange = { onCallVolumeChange(it.roundToInt()) },
+                                                    valueRange = 0f..100f,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                            }
                                             if (callQualityStatus.isNotBlank()) {
                                                 Text(callQualityStatus, style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
