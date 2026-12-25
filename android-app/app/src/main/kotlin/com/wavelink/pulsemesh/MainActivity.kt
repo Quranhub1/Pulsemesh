@@ -539,67 +539,67 @@ class MainActivity : ComponentActivity() {
         }
       }
 
-      if (isWifiGroupOwner) {
-        Card(
-          modifier = Modifier.fillMaxWidth()
+      // Sending and receiving are independent capabilities. Wi-Fi Direct's
+      // group-owner role must never hide or disable either action.
+      Card(
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Column(
+          modifier = Modifier.padding(16.dp),
+          verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-          Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+          Text(
+            text = "Secure File Receiver",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface
+          )
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
           ) {
-            Text(
-              text = "Secure File Receiver",
-              style = MaterialTheme.typography.titleMedium,
-              color = MaterialTheme.colorScheme.onSurface
-            )
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Button(
+              onClick = if (receiverActive) onStopReceiver else onStartReceiver,
+              modifier = Modifier.weight(1f)
             ) {
-              Button(
-                onClick = if (receiverActive) onStopReceiver else onStartReceiver,
-                modifier = Modifier.weight(1f)
-              ) {
-                Text(if (receiverActive) "Stop Receiver" else "Start Receiver")
-              }
+              Text(if (receiverActive) "Stop Receiver" else "Start Receiver")
             }
-            Text(
-              text = if (receiverActive) "Receiver active — waiting for incoming transfers" else "Start the receiver on this device to accept files",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
           }
+          Text(
+            text = if (receiverActive) "Receiver active — this device can accept incoming transfers" else "Receiver stopped — start it to accept incoming transfers",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
         }
-      } else {
-        Card(
-          modifier = Modifier.fillMaxWidth()
+      }
+
+      Card(
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Column(
+          modifier = Modifier.padding(16.dp),
+          verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-          Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+          Text(
+            text = "Send File to Peer",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface
+          )
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
           ) {
-            Text(
-              text = "Send File to Peer",
-              style = MaterialTheme.typography.titleMedium,
-              color = MaterialTheme.colorScheme.onSurface
-            )
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Button(
+              onClick = onSendFiles,
+              modifier = Modifier.weight(1f)
             ) {
-              Button(
-                onClick = onSendFiles,
-                modifier = Modifier.weight(1f)
-              ) {
-                Text("Choose & Send File")
-              }
+              Text("Choose & Send File")
             }
-            Text(
-              text = "Select a trusted peer, then send a file securely over Wi-Fi Direct",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
           }
+          Text(
+            text = "Select a trusted connected peer to send files securely over Wi-Fi Direct",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
         }
       }
 
@@ -1346,13 +1346,10 @@ class MainActivity : ComponentActivity() {
 
   private fun sendSharedFiles(files: List<File>) {
     val expectedFingerprint = trustedPeerFingerprint
-    val discoveredHost = TransferSession.peerAddress.takeIf {
-      isWifiGroupOwner && TransferSession.peerFingerprint.equals(expectedFingerprint, ignoreCase = true)
-    }
-    val host = discoveredHost ?: resolveSelectedPeerHost()
+    val host = resolveTrustedPeerHost(expectedFingerprint)
     if (host.isNullOrBlank() || expectedFingerprint.isBlank()) {
       wifiStatus = if (isWifiGroupOwner) {
-        "Waiting for the selected trusted client to advertise its secure receiver"
+        "Waiting for the selected trusted client. Confirm that its secure receiver is running and that both devices are connected."
       } else {
         "Cannot send yet: select a connected Wi-Fi Direct peer and its trusted fingerprint"
       }
@@ -1360,6 +1357,21 @@ class MainActivity : ComponentActivity() {
     }
     TransferSession.sendFiles(this, files, host, expectedFingerprint, sharedFileCipher)
     wifiStatus = TransferSession.state.value.status
+  }
+
+  /**
+   * Resolve the remote endpoint consistently for calls and file transfers.
+   * A group owner targets the connected client; a group client targets the group owner.
+   * The authenticated discovery beacon is preferred on the owner, with the Wi-Fi Direct
+   * peer/ARP resolution as a fallback when broadcast discovery has not arrived yet.
+   */
+  private fun resolveTrustedPeerHost(fingerprint: String): String? {
+    if (fingerprint.isBlank()) return null
+    val discoveredClient = TransferSession.peerAddress.takeIf {
+      isWifiGroupOwner &&
+        TransferSession.peerFingerprint.equals(fingerprint, ignoreCase = true)
+    }
+    return discoveredClient ?: resolveSelectedPeerHost()
   }
 
   /** Resolve the selected peer on either side of the Wi-Fi Direct group. */
@@ -1868,22 +1880,32 @@ class MainActivity : ComponentActivity() {
       recordAudioPermission.launch(Manifest.permission.RECORD_AUDIO)
       return
     }
-    val peer = CallSession.discoveredPeers.value.firstOrNull {
-      it.fingerprint.equals(selectedCallPeerFingerprint, ignoreCase = true)
+
+    // Prefer the explicitly selected call-discovery identity. If UDP discovery is unavailable,
+    // fall back to the trusted Wi-Fi Direct peer selected in the connection panel.
+    val fingerprint = selectedCallPeerFingerprint.takeIf { it.isNotBlank() }
+      ?: trustedPeerFingerprint
+    if (fingerprint.isBlank()) {
+      status = "Select a trusted peer before placing a secure call"
+      return
     }
-    if (peer == null) {
-      status = "Selected device is no longer reachable. Refresh discovery and select it again."
+    val peer = CallSession.discoveredPeers.value.firstOrNull {
+      it.fingerprint.equals(fingerprint, ignoreCase = true)
+    }
+    val host = peer?.host ?: resolveTrustedPeerHost(fingerprint)
+    if (host.isNullOrBlank()) {
+      status = "Selected device is connected but its Wi-Fi Direct address is not available yet. Reconnect or rescan."
       return
     }
     val trusted = runCatching {
-      TrustedPeerRegistry(this).trustedFingerprints().any { it.equals(peer.fingerprint, ignoreCase = true) }
+      TrustedPeerRegistry(this).trustedFingerprints().any { it.equals(fingerprint, ignoreCase = true) }
     }.getOrDefault(false)
     if (!trusted) {
       status = "Verify and trust this device's fingerprint before placing a secure call"
       return
     }
-    if (CallSession.callPeer(peer.host, peer.fingerprint)) {
-      status = "Calling " + peer.label + " at " + peer.host + "…"
+    if (CallSession.callPeer(host, fingerprint)) {
+      status = "Calling " + (peer?.label ?: selectedCallPeerName.ifBlank { host }) + " at " + host + "…"
     } else {
       status = CallSession.state.value.status
     }
@@ -1935,10 +1957,14 @@ class MainActivity : ComponentActivity() {
   }
 
   private fun sendSharedFiles() {
-    val host = resolveSelectedPeerHost()
     val fingerprint = trustedPeerFingerprint
+    val host = resolveTrustedPeerHost(fingerprint)
     if (host.isNullOrBlank() || fingerprint.isBlank()) {
-      status = "Select a connected Wi-Fi Direct peer and its verified fingerprint first"
+      status = if (isWifiGroupOwner) {
+        "Select a connected trusted client and wait for its secure receiver to advertise"
+      } else {
+        "Select a connected Wi-Fi Direct peer and its verified fingerprint first"
+      }
       return
     }
     sendFilePicker.launch(arrayOf("*/*"))
