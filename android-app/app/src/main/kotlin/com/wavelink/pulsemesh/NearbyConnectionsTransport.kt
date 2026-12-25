@@ -34,6 +34,9 @@ class NearbyConnectionsTransport(
     private val client = Nearby.getConnectionsClient(context.applicationContext)
     private val serviceId = context.applicationContext.packageName
     private val strategy = Strategy.P2P_CLUSTER
+    private val connectionStartedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val connectionLatencyMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val transferStartedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
     @Volatile private var closed = false
 
     private val payloadCallback = object : PayloadCallback() {
@@ -48,24 +51,40 @@ class NearbyConnectionsTransport(
 
     private val lifecycleCallback = object : ConnectionLifecycleCallback() {
         override fun onConnectionInitiated(endpointId: String, info: ConnectionInfo) {
-            if (!closed) onConnectionRequest(endpointId, info.endpointName, info.authenticationToken)
+            if (!closed) {
+                connectionStartedAt[endpointId] = System.nanoTime()
+                onConnectionRequest(endpointId, info.endpointName, info.authenticationToken)
+            }
         }
 
         override fun onConnectionResult(endpointId: String, resolution: ConnectionResolution) {
             if (!closed) {
                 val status = resolution.status
+                val started = connectionStartedAt.remove(endpointId)
+                if (status.isSuccess) {
+                    started?.let { connectionLatencyMs[endpointId] = ((System.nanoTime() - it).coerceAtLeast(0L) / 1_000_000L) }
+                    AdaptiveTransportRuntime.setAvailability(MeshTransport.NEARBY, true)
+                } else AdaptiveTransportRuntime.recordFailure(MeshTransport.NEARBY)
                 onConnectionState(endpointId, status.isSuccess, status.statusCode)
             }
         }
 
         override fun onDisconnected(endpointId: String) {
-            if (!closed) onConnectionState(endpointId, false, null)
+            if (!closed) {
+                connectionLatencyMs.remove(endpointId)
+                transferStartedAt.remove(endpointId)
+                AdaptiveTransportRuntime.setAvailability(MeshTransport.NEARBY, false)
+                onConnectionState(endpointId, false, null)
+            }
         }
     }
 
     private val discoveryCallback = object : EndpointDiscoveryCallback() {
         override fun onEndpointFound(endpointId: String, info: com.google.android.gms.nearby.connection.DiscoveredEndpointInfo) {
-            if (!closed) onEndpointFound(endpointId, info.endpointName)
+            if (!closed) {
+                AdaptiveTransportRuntime.setAvailability(MeshTransport.NEARBY, true)
+                onEndpointFound(endpointId, info.endpointName)
+            }
         }
 
         override fun onEndpointLost(endpointId: String) {
