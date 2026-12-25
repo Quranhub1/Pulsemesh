@@ -204,9 +204,18 @@ class PairingRequestServer(
                 .ifBlank { "Pulsemesh device" }
 
         private fun BufferedReader.readLineBounded(): String {
-            val line = readLine() ?: error("Pairing peer disconnected")
-            require(line.length in 2..12_000) { "Pairing message is too large" }
-            return line
+            val line = StringBuilder()
+            while (true) {
+                val next = read()
+                if (next == -1) error("Pairing peer disconnected")
+                if (next == 10) break
+                if (next != 13) {
+                    require(line.length < 12_000) { "Pairing message is too large" }
+                    line.append(next.toChar())
+                }
+            }
+            require(line.length >= 2) { "Pairing message is empty" }
+            return line.toString()
         }
     }
 }
