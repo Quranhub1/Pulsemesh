@@ -170,8 +170,8 @@ class MainActivity : ComponentActivity() {
   private val filePicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
     if (uris.isNotEmpty()) copySelectedFiles(uris)
   }
-  private val sendFilePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-    if (uri != null) copySelectedFiles(listOf(uri), sendAfterImport = true)
+  private val sendFilePicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+    if (uris.isNotEmpty()) copySelectedFiles(uris, sendAfterImport = true)
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -218,7 +218,19 @@ class MainActivity : ComponentActivity() {
           isWifiGroupOwner = isWifiGroupOwner,
           callStatus = callUiState.status,
           incomingCall = callUiState.incoming,
-          transferStatus = transferUi.status + if (transferUi.received > 0) " • received " + transferUi.received else "",
+          transferStatus = buildString {
+            append(transferUi.status)
+            if (transferUi.received > 0) append(" • received ").append(transferUi.received)
+            transferUi.files.forEach { item ->
+              val rate = if (item.bytesPerSecond >= 1_000_000) "%.2f MB/s".format(Locale.US, item.bytesPerSecond / 1_000_000.0)
+                else "%.0f KB/s".format(Locale.US, item.bytesPerSecond / 1_000.0)
+              append("\n").append(item.name).append(" • ").append(item.percent).append("% • ")
+                .append(if (item.bytesPerSecond > 0) rate else item.status)
+                .append(" • ").append(item.status)
+              if (item.status == "Transferring" && item.bytesPerSecond > 0) append(" • ").append(item.remainingSeconds).append("s left")
+              if (item.error != null) append(" • ").append(item.error)
+            }
+          },
           receivedCount = transferUi.received,
           receiverActive = receiverActive,
           wifiPeers = wifiPeers.toList(),
@@ -1170,7 +1182,9 @@ class MainActivity : ComponentActivity() {
     wifiStatus = "Authenticated file receiver stopped"
   }
 
-  private fun sendSharedFile(file: File) {
+  private fun sendSharedFile(file: File) = sendSharedFiles(listOf(file))
+
+  private fun sendSharedFiles(files: List<File>) {
     val expectedFingerprint = trustedPeerFingerprint
     val discoveredHost = TransferSession.peerAddress.takeIf {
       isWifiGroupOwner && TransferSession.peerFingerprint.equals(expectedFingerprint, ignoreCase = true)
@@ -1184,7 +1198,7 @@ class MainActivity : ComponentActivity() {
       }
       return
     }
-    TransferSession.sendFile(this, file, host, expectedFingerprint, sharedFileCipher)
+    TransferSession.sendFiles(this, files, host, expectedFingerprint, sharedFileCipher)
     wifiStatus = TransferSession.state.value.status
   }
 
@@ -1545,7 +1559,7 @@ class MainActivity : ComponentActivity() {
   private fun copySelectedFiles(uris: List<Uri>, sendAfterImport: Boolean = false) {
     lifecycleScope.launch {
       val result = withContext(Dispatchers.IO) {
-        var copied = 0
+        val importedFiles = mutableListOf<File>()
         val errors = mutableListOf<String>()
         for (uri in uris) {
           try {
@@ -1574,7 +1588,7 @@ class MainActivity : ComponentActivity() {
                 plaintextSize = plainTemporary.length()
               )
               check(encryptedTemporary.renameTo(destination)) { "Could not finalize encrypted file" }
-              copied++
+              importedFiles += destination
             } finally {
               plainTemporary.delete()
               encryptedTemporary.delete()
@@ -1583,17 +1597,16 @@ class MainActivity : ComponentActivity() {
             errors += error.message ?: "File copy failed"
           }
         }
-        copied to errors
+        importedFiles to errors
       }
       status = if (result.second.isEmpty()) {
-        "Added ${result.first} file(s) to the local share folder"
+        "Added ${result.first.size} file(s) to the local share folder"
       } else {
-        "Added ${result.first} file(s); ${result.second.size} could not be copied"
+        "Added ${result.first.size} file(s); ${result.second.size} could not be copied"
       }
       refreshAdvertisement()
-      if (sendAfterImport && result.first > 0) {
-        val imported = sharedDirectory.listFiles()?.maxByOrNull { it.lastModified() }
-        if (imported != null) sendSharedFile(imported)
+      if (sendAfterImport && result.first.isNotEmpty()) {
+        sendSharedFiles(result.first)
       }
     }
   }
