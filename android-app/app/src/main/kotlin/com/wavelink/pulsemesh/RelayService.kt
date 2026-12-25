@@ -91,7 +91,8 @@ class RelayService : Service() {
                 cache = cache,
                 peers = peers,
                 bindPort = MeshProtocol.DEFAULT_RELAY_TCP_PORT,
-                bindAddress = LocalNetworkIp.first()
+                // Bind every active interface so Wi-Fi Direct and regular Wi-Fi clients can reach the relay.
+                bindAddress = null
             )
             seenStore = SeenMessageStore(File(filesDir, "relay-seen-messages.txt"))
             val messenger = if (key != null && identity != null) {
