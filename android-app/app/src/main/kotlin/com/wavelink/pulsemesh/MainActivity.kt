@@ -1180,6 +1180,7 @@ class MainActivity : ComponentActivity() {
     runCatching {
       deviceName = DeviceNameStore(this).set(deviceName)
       CallSession.updateAdvertisedDeviceName(deviceName)
+      refreshAdvertisement()
       pairingStatus = "Device name saved and discovery advertisement refreshed"
       status = "Your device is now advertised as $deviceName"
     }.onFailure {
