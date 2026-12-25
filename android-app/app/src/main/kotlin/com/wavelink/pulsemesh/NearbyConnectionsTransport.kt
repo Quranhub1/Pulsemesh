@@ -19,6 +19,11 @@ import java.util.concurrent.ConcurrentHashMap
  * Optional high-level peer transport. Nearby Connections coordinates Bluetooth/BLE/Wi-Fi
  * transports internally; native BLE and Wi-Fi Direct remain available as independent fallbacks.
  *
+ * Nearby endpoint IDs are temporary routing handles, not device identities. The stable
+ * Pulsemesh identity is the SHA-256 fingerprint of the device's Keystore public key, verified
+ * by the authenticated Pulsemesh handshake. Bind a connected endpoint to that fingerprint
+ * after verification; never persist or compare endpointId as a device identity.
+ *
  * Discovery is not authentication. Applications must verify the remote identity fingerprint
  * through the existing Pulsemesh handshake before trusting a peer or accepting sensitive data.
  */
