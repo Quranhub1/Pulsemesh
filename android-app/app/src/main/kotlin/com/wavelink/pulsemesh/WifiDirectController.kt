@@ -24,14 +24,52 @@ class WifiDirectController(
 ) : AutoCloseable {
     private val appContext = context.applicationContext
     private val manager = appContext.getSystemService(Context.WIFI_P2P_SERVICE) as? WifiP2pManager
-    private val channel = manager?.initialize(appContext, Looper.getMainLooper(), null)
     private val handler = Handler(Looper.getMainLooper())
+    private var channel: WifiP2pManager.Channel? = null
     private var registered = false
     private var closed = false
     private var operationInFlight = false
     private var connectionPending = false
-    private var discoveryAcceptedAt = 0L
-    private var discoveryReset: Runnable? = null
+    private var pendingRetry: Runnable? = null
+
+    private val channelListener: WifiP2pManager.ChannelListener = WifiP2pManager.ChannelListener {
+        if (!closed) {
+            operationInFlight = false
+            connectionPending = false
+            cancelPendingRetry()
+            onStatus("Wi-Fi Direct system channel was interrupted; reconnecting…")
+            channel = manager?.initialize(appContext, Looper.getMainLooper(), channelListener)
+            if (channel == null) {
+                onStatus("Wi-Fi Direct could not reconnect to the Android system")
+            } else if (registered) {
+                requestPeers()
+                requestConnectionInfo()
+                requestGroupInfo()
+            }
+        }
+    }
+
+    init {
+        channel = manager?.initialize(appContext, Looper.getMainLooper(), channelListener)
+    }
+
+    private fun cancelPendingRetry() {
+        pendingRetry?.let(handler::removeCallbacks)
+        pendingRetry = null
+    }
+
+    private fun isCurrentChannel(candidate: WifiP2pManager.Channel): Boolean =
+        !closed && channel === candidate
+
+    private fun scheduleRetry(delayMs: Long, candidate: WifiP2pManager.Channel, action: () -> Unit) {
+        cancelPendingRetry()
+        val retry = Runnable {
+            pendingRetry = null
+            if (isCurrentChannel(candidate) && !operationInFlight) action()
+        }
+        pendingRetry = retry
+        handler.postDelayed(retry, delayMs)
+    }
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -51,9 +89,16 @@ class WifiDirectController(
     @SuppressLint("MissingPermission")
     fun start() {
         if (registered || closed) return
-        if (manager == null || channel == null) {
+        if (manager == null) {
             onStatus("Wi-Fi Direct is not supported on this device")
             return
+        }
+        if (channel == null) {
+            channel = manager.initialize(appContext, Looper.getMainLooper(), channelListener)
+            if (channel == null) {
+                onStatus("Wi-Fi Direct could not connect to the Android system")
+                return
+            }
         }
         val filter = IntentFilter().apply {
             addAction(WifiP2pManager.WIFI_P2P_STATE_CHANGED_ACTION)
@@ -82,7 +127,7 @@ class WifiDirectController(
             onStatus("Wi-Fi Direct is busy; waiting for the current operation")
             return
         }
-        // A second tap must restart discovery instead of returning cached peers for 15 seconds.
+        cancelPendingRetry()
         runDiscovery(mgr, ch, 0)
     }
 
@@ -92,23 +137,19 @@ class WifiDirectController(
         operationInFlight = true
         mgr.discoverPeers(ch, object : WifiP2pManager.ActionListener {
             override fun onSuccess() {
+                if (!isCurrentChannel(ch)) return
                 operationInFlight = false
-                discoveryAcceptedAt = System.currentTimeMillis()
                 onStatus("Searching for nearby Wi-Fi Direct devices…")
                 requestPeers()
-                handler.postDelayed({ if (!closed) requestPeers() }, 2_000L)
-                discoveryReset?.let(handler::removeCallbacks)
-                discoveryReset = Runnable {
-                    discoveryAcceptedAt = 0L
-                    discoveryReset = null
-                }.also { handler.postDelayed(it, DISCOVERY_COOLDOWN_MS) }
+                handler.postDelayed({ if (isCurrentChannel(ch)) requestPeers() }, 2_000L)
             }
             override fun onFailure(reason: Int) {
+                if (!isCurrentChannel(ch)) return
                 operationInFlight = false
                 if (reason == WifiP2pManager.BUSY && attempt < MAX_BUSY_RETRIES) {
                     val wait = RETRY_BASE_DELAY_MS * (attempt + 1)
                     onStatus("Wi-Fi Direct is busy; retrying discovery (${attempt + 1}/$MAX_BUSY_RETRIES)…")
-                    handler.postDelayed({ runDiscovery(mgr, ch, attempt + 1) }, wait)
+                    scheduleRetry(wait, ch) { runDiscovery(mgr, ch, attempt + 1) }
                 } else {
                     onStatus(when (reason) {
                         WifiP2pManager.BUSY -> "Wi-Fi Direct remains busy. Wait a moment and scan again."
@@ -130,19 +171,22 @@ class WifiDirectController(
             onStatus("Wi-Fi Direct is busy; wait for the current operation to finish")
             return
         }
+        cancelPendingRetry()
         operationInFlight = true
         mgr.createGroup(ch, object : WifiP2pManager.ActionListener {
             override fun onSuccess() {
+                if (!isCurrentChannel(ch)) return
                 operationInFlight = false
                 onStatus("Creating Wi-Fi Direct group…")
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
                     onGroupInfo(null)
                 } else {
-                    handler.postDelayed({ if (!closed) requestGroupInfo() }, 1_000L)
-                    handler.postDelayed({ if (!closed) requestGroupInfo() }, 3_000L)
+                    handler.postDelayed({ if (isCurrentChannel(ch)) requestGroupInfo() }, 1_000L)
+                    handler.postDelayed({ if (isCurrentChannel(ch)) requestGroupInfo() }, 3_000L)
                 }
             }
             override fun onFailure(reason: Int) {
+                if (!isCurrentChannel(ch)) return
                 operationInFlight = false
                 onStatus("Could not create Wi-Fi Direct group (code $reason). Disconnect any existing group and retry.")
             }
@@ -166,6 +210,7 @@ class WifiDirectController(
             onStatus("Wi-Fi Direct is busy; wait for the current operation to finish")
             return
         }
+        cancelPendingRetry()
         val config = WifiP2pConfig.Builder()
             .setNetworkName(networkName)
             .setPassphrase(passphrase)
@@ -178,7 +223,9 @@ class WifiDirectController(
         val mgr = manager ?: return
         val ch = channel ?: return
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
-        mgr.requestGroupInfo(ch) { group -> if (!closed) onGroupInfo(group) }
+        mgr.requestGroupInfo(ch) { group ->
+            if (isCurrentChannel(ch)) onGroupInfo(group)
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -190,6 +237,7 @@ class WifiDirectController(
             onStatus("Wi-Fi Direct is busy; wait for the current operation to finish")
             return
         }
+        cancelPendingRetry()
         val config = WifiP2pConfig().apply { deviceAddress = device.deviceAddress }
         runConnect(mgr, ch, config, 0)
     }
@@ -200,19 +248,20 @@ class WifiDirectController(
         operationInFlight = true
         mgr.connect(ch, config, object : WifiP2pManager.ActionListener {
             override fun onSuccess() {
+                if (!isCurrentChannel(ch)) return
                 operationInFlight = false
-                discoveryAcceptedAt = 0L
                 connectionPending = true
                 onStatus("Connection negotiation started. Waiting for both devices to join the Wi-Fi Direct group…")
                 pollConnectionInfo(mgr, ch, 0)
             }
             override fun onFailure(reason: Int) {
+                if (!isCurrentChannel(ch)) return
                 operationInFlight = false
                 connectionPending = false
                 if (reason == WifiP2pManager.BUSY && attempt < MAX_BUSY_RETRIES) {
                     val wait = RETRY_BASE_DELAY_MS * (attempt + 1)
                     onStatus("Wi-Fi Direct is busy; retrying connection (${attempt + 1}/$MAX_BUSY_RETRIES)…")
-                    handler.postDelayed({ runConnect(mgr, ch, config, attempt + 1) }, wait)
+                    scheduleRetry(wait, ch) { runConnect(mgr, ch, config, attempt + 1) }
                 } else {
                     onStatus(when (reason) {
                         WifiP2pManager.BUSY -> "Wi-Fi Direct remains busy. Wait and tap Connect again."
@@ -227,15 +276,15 @@ class WifiDirectController(
 
     @SuppressLint("MissingPermission")
     private fun pollConnectionInfo(mgr: WifiP2pManager, ch: WifiP2pManager.Channel, attempt: Int) {
-        if (closed || !connectionPending) return
+        if (!isCurrentChannel(ch) || !connectionPending) return
         mgr.requestConnectionInfo(ch) { info ->
-            if (closed) return@requestConnectionInfo
+            if (!isCurrentChannel(ch) || !connectionPending) return@requestConnectionInfo
             if (info.groupFormed) {
                 connectionPending = false
                 onConnectionChanged(info)
                 onStatus("Wi-Fi Direct connected on this device")
             } else if (attempt < MAX_CONNECTION_CHECKS) {
-                handler.postDelayed({ pollConnectionInfo(mgr, ch, attempt + 1) }, CONNECTION_CHECK_INTERVAL_MS)
+                handler.postDelayed({ if (isCurrentChannel(ch)) pollConnectionInfo(mgr, ch, attempt + 1) }, CONNECTION_CHECK_INTERVAL_MS)
             } else {
                 connectionPending = false
                 onStatus("Wi-Fi Direct connection timed out. Keep both devices nearby and scan the host QR again.")
@@ -247,20 +296,23 @@ class WifiDirectController(
     private fun requestPeers() {
         val mgr = manager ?: return
         val ch = channel ?: return
-        mgr.requestPeers(ch) { peers -> if (!closed) onPeersChanged(peers.deviceList.toList()) }
+        mgr.requestPeers(ch) { peers ->
+            if (isCurrentChannel(ch)) onPeersChanged(peers.deviceList.toList())
+        }
     }
 
     @SuppressLint("MissingPermission")
     private fun requestConnectionInfo() {
         val mgr = manager ?: return
         val ch = channel ?: return
-        mgr.requestConnectionInfo(ch) { info -> if (!closed) onConnectionChanged(info) }
+        mgr.requestConnectionInfo(ch) { info ->
+            if (isCurrentChannel(ch)) onConnectionChanged(info)
+        }
     }
 
     override fun close() {
         closed = true
-        discoveryReset?.let(handler::removeCallbacks)
-        discoveryReset = null
+        cancelPendingRetry()
         handler.removeCallbacksAndMessages(null)
         if (registered) {
             runCatching { appContext.unregisterReceiver(receiver) }
@@ -275,6 +327,5 @@ class WifiDirectController(
         private const val CONNECTION_CHECK_INTERVAL_MS = 800L
         private const val MAX_BUSY_RETRIES = 3
         private const val RETRY_BASE_DELAY_MS = 1_000L
-        private const val DISCOVERY_COOLDOWN_MS = 15_000L
     }
 }
