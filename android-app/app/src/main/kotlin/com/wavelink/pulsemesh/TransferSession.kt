@@ -164,13 +164,6 @@ object TransferSession {
             return
         }
         val rejected = files.size - validFiles.size
-        try {
-            ensureForeground(app)
-        } catch (error: Exception) {
-            _state.update { it.copy(status = "Android could not start the transfer service: ${error.message ?: error.javaClass.simpleName}") }
-            return
-        }
-
         val entries = validFiles.map { file ->
             FileProgress(
                 id = UUID.randomUUID().toString(),
@@ -187,8 +180,8 @@ object TransferSession {
             )
         }
 
-        entries.zip(validFiles).forEach { (entry, file) ->
-            val job = scope.launch {
+        val jobs = entries.zip(validFiles).map { (entry, file) ->
+            entry.id to scope.launch(kotlinx.coroutines.CoroutineStart.LAZY) {
                 try {
                     sendSlots.withPermit {
                         updateFile(entry.id) { it.copy(status = "Connecting") }
@@ -246,8 +239,27 @@ object TransferSession {
                     maybeStopForeground(app)
                 }
             }
-            sendJobs[entry.id] = job
         }
+        jobs.forEach { (id, job) -> sendJobs[id] = job }
+        try {
+            ensureForeground(app)
+        } catch (error: Exception) {
+            jobs.forEach { (id, job) ->
+                job.cancel()
+                updateFile(id) {
+                    it.copy(status = "Failed", error = "Could not start background transfer service")
+                }
+            }
+            sendJobs.clear()
+            _state.update {
+                it.copy(
+                    active = receiverActive.value,
+                    status = "Android could not start the transfer service: ${error.message ?: error.javaClass.simpleName}"
+                )
+            }
+            return
+        }
+        jobs.forEach { it.second.start() }
     }
 
     fun sendFile(
