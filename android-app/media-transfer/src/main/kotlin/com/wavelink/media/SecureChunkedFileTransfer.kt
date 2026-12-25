@@ -194,14 +194,13 @@ class SecureChunkedFileTransfer(
         val socketInput = DataInputStream(socket.getInputStream())
         val output = DataOutputStream(socket.getOutputStream())
 
-        val digest = source.digest()
+        // Hash bytes as they are streamed instead of pre-reading the entire file.
         val metadata = ByteArrayOutputStream().also { bytes ->
             DataOutputStream(bytes).use { data ->
                 data.writeByte(TYPE_METADATA)
                 data.writeShort(name.size)
                 data.write(name)
                 data.writeLong(total)
-                data.write(digest)
             }
         }.toByteArray()
         writeSecureFrame(output, session, metadata)
@@ -216,13 +215,15 @@ class SecureChunkedFileTransfer(
         onProgress(sent, total)
         ensureNotExpired(deadlineMs)
 
-        source.openAt(offset).use { input ->
+        val digest = MessageDigest.getInstance("SHA-256")
+        source.openForSend(offset, digest).use { input ->
             val buffer = ByteArray(chunkSizeBytes)
             while (sent < total) {
                 ensureNotExpired(deadlineMs)
                 val count = minOf(chunkSizeBytes.toLong(), total - sent).toInt()
                 val read = input.read(buffer, 0, count)
                 if (read <= 0) throw EOFException("Source file changed or ended during transfer")
+                digest.update(buffer, 0, read)
                 val chunk = ByteArrayOutputStream(read + 5).also { bytes ->
                     DataOutputStream(bytes).use { data ->
                         data.writeByte(TYPE_CHUNK)
@@ -235,7 +236,13 @@ class SecureChunkedFileTransfer(
                 onProgress(sent, total)
             }
         }
-        writeSecureFrame(output, session, byteArrayOf(TYPE_END.toByte()))
+        val endFrame = ByteArrayOutputStream(33).also { bytes ->
+            DataOutputStream(bytes).use { data ->
+                data.writeByte(TYPE_END)
+                data.write(digest.digest())
+            }
+        }.toByteArray()
+        writeSecureFrame(output, session, endFrame)
         val completion = readSecureFrame(socketInput, session, deadlineMs)
         when {
             completion.contentEquals(byteArrayOf(TYPE_COMPLETE.toByte())) -> Unit
@@ -424,18 +431,17 @@ class SecureChunkedFileTransfer(
         val metadata = DataInputStream(ByteArrayInputStream(readSecureFrame(input, session, deadlineMs)))
         require(metadata.readUnsignedByte() == TYPE_METADATA) { "Expected secure metadata" }
         val nameLength = metadata.readUnsignedShort()
-        require(nameLength in 1..MAX_FILENAME_BYTES && metadata.available() >= nameLength + 40) {
-            "Invalid secure filename length"
+        require(nameLength in 1..MAX_FILENAME_BYTES && metadata.available() == nameLength + 8) {
+            "Invalid secure filename length or metadata"
         }
         val nameBytes = ByteArray(nameLength).also(metadata::readFully)
-        require(metadata.available() == 40) { "Invalid secure metadata frame" }
         val name = String(nameBytes, StandardCharsets.UTF_8)
         require(name.isNotBlank() && name != "." && name != "..")
         require(name == File(name).name && !name.contains('/') && !name.contains('\\')) {
             "Path components are not allowed"
         }
         val total = metadata.readLong()
-        val expectedDigest = ByteArray(32).also(metadata::readFully)
+        require(metadata.available() == 0) { "Unexpected secure metadata fields" }
         require(total in 0L..maxFileSizeBytes) { "Invalid or oversized file length" }
         ensureNotExpired(deadlineMs)
         val aad = aadForFile(File(name))
@@ -448,23 +454,19 @@ class SecureChunkedFileTransfer(
         val transferKey = partial.path
 
         if (target.exists()) {
-            // Idempotent retry: if the final file already has the expected digest, acknowledge
-            // completion instead of rejecting a retry that raced after a successful send.
-            val matches = if (cipher == null) {
-                MessageDigest.isEqual(sha256(target), expectedDigest)
-            } else {
-                val actual = runCatching { sha256SharedFile(target, cipher, aad) }.getOrNull()
-                actual != null && MessageDigest.isEqual(actual, expectedDigest)
+            // Idempotent retry: compare the digest from the authenticated end frame.
+            writeSecureFrame(output, session, resumeFrame(total))
+            val end = DataInputStream(ByteArrayInputStream(readSecureFrame(input, session, deadlineMs)))
+            require(end.readUnsignedByte() == TYPE_END && end.available() == 32) {
+                "Missing or malformed secure transfer digest"
             }
-            require(matches) { "A different file already exists with this name" }
-            writeSecureFrame(
-                output,
-                session,
-                resumeFrame(total)
-            )
-            val end = readSecureFrame(input, session, deadlineMs)
-            require(end.contentEquals(byteArrayOf(TYPE_END.toByte()))) {
-                "Missing secure transfer terminator"
+            val suppliedDigest = ByteArray(32).also(end::readFully)
+            val actualDigest = if (cipher == null) sha256(target) else
+                runCatching { sha256SharedFile(target, cipher, aad) }.getOrElse {
+                    throw IOException("Existing encrypted file could not be verified", it)
+                }
+            require(MessageDigest.isEqual(actualDigest, suppliedDigest)) {
+                "A different file already exists with this name"
             }
             writeSecureFrame(output, session, byteArrayOf(TYPE_COMPLETE.toByte()))
             return
@@ -507,23 +509,23 @@ class SecureChunkedFileTransfer(
                     destination.write(bytes)
                     received += length
                 }
-                val end = readSecureFrame(input, session, deadlineMs)
-                require(end.contentEquals(byteArrayOf(TYPE_END.toByte()))) {
-                    "Missing secure transfer terminator"
+                val end = DataInputStream(ByteArrayInputStream(readSecureFrame(input, session, deadlineMs)))
+                require(end.readUnsignedByte() == TYPE_END && end.available() == 32) {
+                    "Missing or malformed secure transfer digest"
                 }
+                val expectedDigest = ByteArray(32).also(end::readFully)
                 destination.fd.sync()
             }
 
             if (!MessageDigest.isEqual(sha256(partial), expectedDigest)) {
-                // Discard the unusable partial and ask the sender to restart from zero. Without
-                // this, a corrupt partial of the expected length would make every retry resume
-                // into the same corruption and fail forever.
+                // Discard a corrupt partial and request a clean restart.
                 partial.delete()
                 runCatching {
                     writeSecureFrame(output, session, byteArrayOf(TYPE_RESTART.toByte()))
                 }
                 throw RestartTransferException()
             }
+
             if (cipher != null) {
                 val encrypted = File(outputDir, "$name.encrypting-${System.nanoTime()}.tmp")
                 try {
@@ -623,18 +625,29 @@ class SecureChunkedFileTransfer(
         val total: Long = if (header == null) file.length() else header.plaintextSize
         val encrypted: Boolean = header != null
 
-        fun digest(): ByteArray {
-            val currentCipher = cipher ?: return sha256File(file)
-            return if (encrypted) sha256SharedFile(file, currentCipher, aad) else sha256File(file)
-        }
-
-        fun openAt(offset: Long): InputStream {
-            val raw = if (encrypted) {
-                cipher!!.decryptStream(file.inputStream(), aad)
-            } else {
-                FileInputStream(file)
+        /**
+         * Opens the plaintext source at [offset], hashing any skipped prefix so resumed
+         * transfers still verify the complete file. New transfers (offset zero) do not
+         * perform a preliminary read.
+         */
+        fun openForSend(offset: Long, digest: MessageDigest): InputStream {
+            require(offset in 0L..total) { "Invalid source offset" }
+            val raw = if (encrypted) cipher!!.decryptStream(file.inputStream(), aad)
+                else FileInputStream(file)
+            val buffer = ByteArray(64 * 1024)
+            var remaining = offset
+            try {
+                while (remaining > 0L) {
+                    val count = raw.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                    if (count < 0) throw EOFException("Source ended while hashing resume prefix")
+                    digest.update(buffer, 0, count)
+                    remaining -= count
+                }
+                return BufferedInputStream(raw, 64 * 1024)
+            } catch (error: Exception) {
+                raw.close()
+                throw error
             }
-            return BufferedInputStream(skipFully(raw, offset), 64 * 1024)
         }
     }
 
