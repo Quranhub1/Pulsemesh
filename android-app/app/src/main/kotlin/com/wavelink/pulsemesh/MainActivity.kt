@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.Cursor
+import android.hardware.Sensor
+import android.hardware.SensorManager
 import android.net.Uri
 import android.net.wifi.p2p.WifiP2pDevice
 import android.net.wifi.p2p.WifiP2pInfo
@@ -108,6 +110,11 @@ class MainActivity : ComponentActivity() {
   private var pendingPairingRequest by mutableStateOf<IncomingPairingRequest?>(null)
   private var pendingPairingDecision: ((Boolean) -> Unit)? = null
   private var pairingServer: PairingRequestServer? = null
+  private var shakeDetector: ShakeGestureDetector? = null
+  private var shakePairingArmedUntilMs = 0L
+  private var shakePairingTimeoutJob: Job? = null
+  private var shakePairingArmed by mutableStateOf(false)
+  private var shakePairingStatus by mutableStateOf("Shake pairing is idle")
   private var scanner: BlePeerScanner? = null
   private var advertiser: BlePeerAdvertiser? = null
   private var discoveryRequested = false
@@ -197,11 +204,18 @@ class MainActivity : ComponentActivity() {
           this, pair, { DeviceNameStore(this).get() }
         ) { request, respond ->
           runOnUiThread {
-            if (pendingPairingDecision != null) respond(false)
+            if (request.pairingMode == "shake" && !isShakePairingArmed()) {
+              respond(false)
+              runOnUiThread { pairingStatus = "Rejected shake-pairing request: this device was not armed by a local shake" }
+            } else if (pendingPairingDecision != null) respond(false)
             else {
               pendingPairingRequest = request
               pendingPairingDecision = respond
-              pairingStatus = "Pairing request received from ${request.deviceName}"
+              pairingStatus = if (request.pairingMode == "shake") {
+                "Shake-pairing request received from ${request.deviceName}"
+              } else {
+                "Pairing request received from ${request.deviceName}"
+              }
             }
           }
         }.also { it.start() }
@@ -300,6 +314,9 @@ class MainActivity : ComponentActivity() {
           onDeviceNameChange = { deviceName = it },
           onSaveDeviceName = { saveDeviceName() },
           onPairDiscoveredPeer = { pairDiscoveredPeer(it) },
+          onStartShakePairing = { startShakePairing() },
+          shakePairingArmed = shakePairingArmed,
+          shakePairingStatus = shakePairingStatus,
           onRespondPairing = { respondToPairing(it) },
           onTrustLabelChange = { trustedPeerLabelInput = it },
           onTrustFingerprintChange = { trustedFingerprintInput = it.trim() },
@@ -1209,7 +1226,7 @@ class MainActivity : ComponentActivity() {
     pairingStatus = if (approved) "Pairing approved. The device is now trusted and ready for secure connections." else "Pairing declined"
   }
 
-  private fun pairDiscoveredPeer(peer: DiscoveredCallPeer) {
+  private fun pairDiscoveredPeer(peer: DiscoveredCallPeer, pairingMode: String = "manual") {
     val identity = identityKeyPair
     if (identity == null) { pairingStatus = "Secure device identity is unavailable"; return }
     pairingStatus = "Sending a signed pairing request to ${peer.label}…"
@@ -1217,7 +1234,8 @@ class MainActivity : ComponentActivity() {
       runCatching {
         val remoteName = withContext(Dispatchers.IO) {
           PairingRequestServer.requestPairing(
-            peer.host, DeviceNameStore(this@MainActivity).get(), identity, peer.fingerprint, peer.pairingPort
+            peer.host, DeviceNameStore(this@MainActivity).get(), identity, peer.fingerprint,
+            peer.pairingPort, pairingMode
           )
         }
         TrustedPeerRegistry(this@MainActivity).trustPeerAfterUserConfirmation(peer.fingerprint, remoteName)
@@ -1229,6 +1247,63 @@ class MainActivity : ComponentActivity() {
         pairingStatus = "Paired with $remoteName. Identity verified and saved on both devices."
       }.onFailure { pairingStatus = it.message ?: "Device pairing failed" }
     }
+  }
+
+  private fun startShakePairing() {
+    if (identityKeyPair == null) {
+      shakePairingStatus = "Secure device identity is unavailable"
+      return
+    }
+    shakeDetector?.close()
+    shakePairingTimeoutJob?.cancel()
+    shakePairingArmedUntilMs = System.currentTimeMillis() + SHAKE_PAIRING_WINDOW_MS
+    shakePairingArmed = true
+    shakePairingStatus = "Armed for 20 seconds. Arm the other phone too, then shake both phones."
+    shakeDetector = ShakeGestureDetector(this) {
+      runOnUiThread {
+        if (!isShakePairingArmed()) return@runOnUiThread
+        shakeDetector?.close()
+        shakeDetector = null
+        val eligible = CallSession.discoveredPeers.value.filterNot { peer ->
+          trustedPeers.any { it.first.equals(peer.fingerprint, true) }
+        }
+        when (eligible.size) {
+          0 -> shakePairingStatus = "Shake detected, but no untrusted Pulsemesh peer is discovered. Scan both phones and arm again."
+          1 -> {
+            shakePairingStatus = "Shake detected. Sending a signed shake-pairing challenge to ${eligible.single().label}…"
+            pairDiscoveredPeer(eligible.single(), "shake")
+          }
+          else -> shakePairingStatus = "Shake detected, but ${eligible.size} untrusted peers are nearby. Use Add device to choose the intended peer."
+        }
+      }
+    }.also { detector ->
+      if (!detector.start()) {
+        detector.close()
+        shakeDetector = null
+        shakePairingArmed = false
+        shakePairingArmedUntilMs = 0L
+        shakePairingStatus = "This device has no usable accelerometer; use Add device instead."
+      }
+    }
+    shakePairingTimeoutJob = lifecycleScope.launch {
+      delay(SHAKE_PAIRING_WINDOW_MS)
+      if (isShakePairingArmed()) {
+        disarmShakePairing()
+        shakePairingStatus = "Shake-pairing window expired. Arm both phones again."
+      }
+    }
+  }
+
+  private fun isShakePairingArmed(): Boolean =
+    shakePairingArmed && System.currentTimeMillis() <= shakePairingArmedUntilMs
+
+  private fun disarmShakePairing() {
+    shakePairingArmed = false
+    shakePairingArmedUntilMs = 0L
+    shakeDetector?.close()
+    shakeDetector = null
+    shakePairingTimeoutJob?.cancel()
+    shakePairingTimeoutJob = null
   }
 
   private fun trustEnteredPeer() {
@@ -1878,6 +1953,7 @@ class MainActivity : ComponentActivity() {
   }
 
   override fun onDestroy() {
+    disarmShakePairing()
     pairingServer?.close()
     pairingServer = null
     wifiDirectController?.close()
@@ -1894,5 +1970,6 @@ class MainActivity : ComponentActivity() {
 
   companion object {
     private const val PEER_STALE_AFTER_MS = 15_000L
+    private const val SHAKE_PAIRING_WINDOW_MS = 20_000L
   }
 }
