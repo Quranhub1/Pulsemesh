@@ -2,6 +2,8 @@ package com.wavelink.pulsemesh
 
 import android.content.Context
 import android.media.AudioManager
+import android.media.AudioDeviceInfo
+import android.os.Build
 import com.wavelink.voice.UdpVoiceEngine
 import com.wavelink.voice.VoiceCallHandle
 import java.util.concurrent.atomic.AtomicBoolean
@@ -19,6 +21,7 @@ internal class CallAudioSession(
     private val closed = AtomicBoolean(false)
     private val previousMode = audioManager.mode
     private val previousSpeakerState = audioManager.isSpeakerphoneOn
+    private val previousCommunicationDevice: AudioDeviceInfo? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) audioManager.communicationDevice else null
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
         if (change <= AudioManager.AUDIOFOCUS_LOSS && !closed.get()) {
             onFocusLost(IllegalStateException("Voice audio focus was lost (change=$change)"))
@@ -46,11 +49,31 @@ internal class CallAudioSession(
     @Synchronized
     fun setSpeakerphone(enabled: Boolean) {
         check(!closed.get()) { "Call audio session is not active" }
-        audioManager.isSpeakerphoneOn = enabled
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (enabled) {
+                val speaker = audioManager.availableCommunicationDevices.firstOrNull {
+                    it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                } ?: throw IllegalStateException("Built-in speaker is not available for this call")
+                check(audioManager.setCommunicationDevice(speaker)) {
+                    "Android could not route call audio to the loudspeaker"
+                }
+            } else {
+                val preferred = previousCommunicationDevice?.let { previous ->
+                    audioManager.availableCommunicationDevices.firstOrNull { it.id == previous.id }
+                }
+                if (preferred != null) audioManager.setCommunicationDevice(preferred)
+                else audioManager.clearCommunicationDevice()
+            }
+        } else {
+            audioManager.isSpeakerphoneOn = enabled
+        }
     }
 
     @Synchronized
-    fun isSpeakerphoneEnabled(): Boolean = audioManager.isSpeakerphoneOn
+    fun isSpeakerphoneEnabled(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            audioManager.communicationDevice?.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        } else audioManager.isSpeakerphoneOn
 
     @Synchronized
     fun setCallVolumePercent(percent: Int) {
@@ -85,7 +108,17 @@ internal class CallAudioSession(
             runCatching { audioManager.abandonAudioFocus(focusListener) }
             focusGranted = false
         }
-        runCatching { audioManager.isSpeakerphoneOn = previousSpeakerState }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                val previous = previousCommunicationDevice?.let { saved ->
+                    audioManager.availableCommunicationDevices.firstOrNull { it.id == saved.id }
+                }
+                if (previous != null) audioManager.setCommunicationDevice(previous)
+                else audioManager.clearCommunicationDevice()
+            }
+        } else {
+            runCatching { audioManager.isSpeakerphoneOn = previousSpeakerState }
+        }
         runCatching { audioManager.mode = previousMode }
     }
 }
