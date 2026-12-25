@@ -166,7 +166,7 @@ fun PulsemeshNavigation(
     pendingPairingRequest: IncomingPairingRequest?, pairingStatus: String,
     onStartShakePairing: () -> Unit, shakePairingArmed: Boolean, shakePairingStatus: String,
     wifiStatus: String, wifiGroupOwnerAddress: String,
-    isWifiGroupOwner: Boolean, callStatus: String, callQualityStatus: String, incomingCall: com.wavelink.voice.IncomingCall?,
+    isWifiGroupOwner: Boolean, callStatus: String, callActive: Boolean, callQualityStatus: String, incomingCall: com.wavelink.voice.IncomingCall?, onEndCall: () -> Unit,
     transferStatus: String, transferItems: List<TransferSession.FileProgress>, receivedCount: Int, receiverActive: Boolean,
     wifiPeers: List<android.net.wifi.p2p.WifiP2pDevice>, selectedCallPeerAddress: String, selectedCallPeerName: String,
     callPeers: List<DiscoveredCallPeer>, selectedCallPeerFingerprint: String, onSelectDiscoveredCallPeer: (String) -> Unit,
@@ -348,6 +348,37 @@ fun PulsemeshNavigation(
                                 }
                             }
                             "calls" -> {
+                                if (callActive && incomingCall == null &&
+                                    (callStatus.startsWith("In call with") || callStatus.startsWith("Calling"))) {
+                                    Card(
+                                        Modifier.fillMaxWidth(),
+                                        colors = CardDefaults.cardColors(containerColor = Color(0xFF123B35))
+                                    ) {
+                                        Column(
+                                            Modifier.fillMaxWidth().padding(20.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            Text("●", color = Color(0xFF27D7C0), style = MaterialTheme.typography.displayMedium)
+                                            Text(
+                                                if (callStatus.startsWith("In call with")) "CALL CONNECTED" else "CONNECTING SECURE CALL",
+                                                style = MaterialTheme.typography.titleLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFF65E7D2)
+                                            )
+                                            Text(callStatus, style = MaterialTheme.typography.titleMedium)
+                                            Text("Encrypted peer-to-peer audio", style = MaterialTheme.typography.bodySmall)
+                                            if (callQualityStatus.isNotBlank()) {
+                                                Text(callQualityStatus, style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                            Button(onEndCall, Modifier.fillMaxWidth(),
+                                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB3261E))) {
+                                                Text("End call")
+                                            }
+                                        }
+                                    }
+                                }
                                 Text(callStatus)
                                 if (callQualityStatus.isNotBlank()) {
                                     Text(
@@ -387,12 +418,29 @@ fun PulsemeshNavigation(
                                     Text("Start secure voice call")
                                 }
                                 incomingCall?.let { incoming ->
-                                    Text("Incoming call from " + incoming.senderIp + ":" + incoming.senderUdpPort)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Button({ onAcceptCall(incoming) }) { Text("Accept") }
-                                        TextButton({ onDeclineCall(incoming) }) { Text("Decline") }
+                                    Card(
+                                        Modifier.fillMaxWidth(),
+                                        colors = CardDefaults.cardColors(containerColor = Color(0xFF123B35))
+                                    ) {
+                                        Column(Modifier.fillMaxWidth().padding(16.dp),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            Text("INCOMING SECURE CALL", color = Color(0xFF65E7D2),
+                                                fontWeight = FontWeight.Bold)
+                                            Text("From " + incoming.senderIp + ":" + incoming.senderUdpPort)
+                                            Text("Pulsemesh needs microphone access to establish two-way audio.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Button({ onAcceptCall(incoming) }) { Text("Accept call") }
+                                                TextButton({ onDeclineCall(incoming) }) { Text("Decline") }
+                                            }
+                                        }
                                     }
-                                } ?: Text("No incoming call", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                } ?: run {
+                                    if (!callActive) {
+                                        Text("No incoming call", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
                             }
                             "trusted" -> {
                                 Text("Nearby devices", style = MaterialTheme.typography.titleMedium)
@@ -550,9 +598,21 @@ fun PulsemeshNavigation(
                                     }
                                 }
                                 Text("Choose the action for this phone:", style = MaterialTheme.typography.titleMedium)
-                                Button(onSendFiles, Modifier.fillMaxWidth(),
-                                    enabled = wifiGroupOwnerAddress.isNotBlank() && selectedCallPeerAddress.isNotBlank() && selectedFingerprint.isNotBlank()) {
-                                    Text("Send File")
+                                Button(
+                                    onClick = onSendFiles,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    enabled = wifiGroupOwnerAddress.isNotBlank() && selectedFingerprint.isNotBlank()
+                                ) {
+                                    Text("Choose files & send securely")
+                                }
+                                if (selectedFingerprint.isBlank()) {
+                                    Text("Select a trusted recipient above to enable sending.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                } else if (wifiGroupOwnerAddress.isBlank()) {
+                                    Text("Waiting for Wi-Fi Direct to finish connecting. The send action will enable automatically.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Button(onStartReceiver, Modifier.fillMaxWidth(),
                                     enabled = !receiverActive) {

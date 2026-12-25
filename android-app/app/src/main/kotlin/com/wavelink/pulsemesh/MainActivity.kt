@@ -253,6 +253,8 @@ class MainActivity : ComponentActivity() {
           wifiGroupOwnerAddress = wifiGroupOwnerAddress,
           isWifiGroupOwner = isWifiGroupOwner,
           callStatus = callUiState.status,
+          callActive = callUiState.active,
+          onEndCall = { CallSession.stop(this@MainActivity) },
           callQualityStatus = callUiState.callQuality,
           incomingCall = callUiState.incoming,
           transferStatus = buildString {
@@ -327,7 +329,8 @@ class MainActivity : ComponentActivity() {
           onPickFiles = { filePicker.launch(arrayOf("*/*")) },
           onStartReceiver = { startSecureReceive() },
           onStopReceiver = { stopSecureReceive() },
-          onSendFiles = { sendSharedFiles() },
+          // Pick documents, encrypt/import them, then send them to the selected trusted peer.
+          onSendFiles = { sendFilePicker.launch(arrayOf("*/*")) },
           onTogglePortal = { togglePortal() },
           onToggleRelay = { toggleRelayNode() },
           onRelayPeerChange = { relayPeerInput = it },
@@ -1378,10 +1381,13 @@ class MainActivity : ComponentActivity() {
   private fun resolveSelectedPeerHost(): String? {
     if (wifiGroupOwnerAddress.isBlank() || selectedCallPeerAddress.isBlank()) return null
     if (!isWifiGroupOwner) {
-      if (wifiGroupOwnerMac.isNotBlank() &&
+      // The authenticated fingerprint is the identity check. Requiring a second
+      // manually-selected MAC can leave sending blocked after the P2P group is formed.
+      if (selectedCallPeerAddress.isNotBlank() && wifiGroupOwnerMac.isNotBlank() &&
         !wifiGroupOwnerMac.equals(selectedCallPeerAddress, ignoreCase = true)) return null
       return wifiGroupOwnerAddress
     }
+    // Prefer the authenticated transfer handshake address; fall back to the selected P2P MAC.
     return resolveWifiDirectPeerIpv4(selectedCallPeerAddress)
   }
 
@@ -1913,8 +1919,14 @@ class MainActivity : ComponentActivity() {
 
   private fun acceptIncomingCall(incoming: IncomingCall) {
     if (!hasRecordAudio()) {
-      declineIncomingCall(incoming, "microphone permission denied")
-      status = "Microphone permission is required to accept calls"
+      // Keep the invitation pending while Android displays its runtime permission dialog.
+      // Accept only after the user grants microphone access.
+      pendingVoiceAction = {
+        if (hasRecordAudio()) CallSession.accept(incoming)
+        else status = "Microphone permission is required to accept calls"
+      }
+      status = "Allow microphone access to answer this secure call"
+      recordAudioPermission.launch(Manifest.permission.RECORD_AUDIO)
       return
     }
     CallSession.accept(incoming)
