@@ -6,7 +6,7 @@ package com.wavelink.voice
  */
 data class AudioPacket(
     val sequence: Long,
-    val pcm: ByteArray,
+    val payload: ByteArray,
     val receivedAtMs: Long,
     val concealed: Boolean = false
 )
@@ -29,9 +29,8 @@ data class JitterBufferStats(
  * expected media spacing. The target delay rises quickly when jitter exceeds 1.5 frame
  * durations and falls slowly after sustained stable delivery. Both bounds are configurable.
  *
- * Missing frames are concealed after [maxGapMs] by repeating the last decoded frame (or
- * silence before the first decoded frame), allowing playback to advance instead of stalling.
- * This is basic PLC; it is not equivalent to codec-native Opus PLC/FEC.
+ * Missing frames are represented as empty concealed packets after [maxGapMs]. The playback
+ * thread invokes codec concealment in sequence order, preserving stateful decoder state.
  */
 class JitterBuffer(
     private val capacity: Int = 32,
@@ -55,7 +54,6 @@ class JitterBuffer(
     private val packets = java.util.TreeMap<Long, AudioPacket>()
     private var playhead: Long? = null
     private var gapSinceMs: Long? = null
-    private var lastPlayed: AudioPacket? = null
     private var playoutDelayMs = initialPlayoutDelayMs
     private var lastArrivalSequence: Long? = null
     private var lastArrivalTimeMs: Long? = null
@@ -91,7 +89,13 @@ class JitterBuffer(
     /** Returns the next frame ready for playback, or null while waiting. */
     @Synchronized
     fun poll(nowMs: Long): AudioPacket? {
-        if (playhead == null) playhead = packets.keys.minOrNull() ?: return null
+        if (playhead == null) {
+            val first = packets.firstEntry()?.value ?: return null
+            // Hold the startup window before locking the playhead so earlier reordered
+            // datagrams can arrive and be selected as the true first sequence.
+            if (nowMs < first.receivedAtMs + playoutDelayMs) return null
+            playhead = packets.firstKey()
+        }
         val head = playhead!!
         val current = packets[head]
         if (current != null) {
@@ -99,7 +103,6 @@ class JitterBuffer(
             packets.remove(head)
             playhead = head + 1
             gapSinceMs = null
-            lastPlayed = current
             return current
         }
 
@@ -107,13 +110,12 @@ class JitterBuffer(
         if (nowMs - startedAt < maxGapMs) return null
         val concealed = AudioPacket(
             sequence = head,
-            pcm = conceal(lastPlayed),
+            payload = ByteArray(0),
             receivedAtMs = nowMs,
             concealed = true
         )
         playhead = head + 1
         gapSinceMs = null
-        lastPlayed = concealed
         concealedFrames++
         return concealed
     }
@@ -124,7 +126,6 @@ class JitterBuffer(
         packets.clear()
         playhead = null
         gapSinceMs = null
-        lastPlayed = null
         lastArrivalSequence = null
         lastArrivalTimeMs = null
         jitterMs = 0.0
@@ -180,9 +181,4 @@ class JitterBuffer(
         }
     }
 
-    private fun conceal(last: AudioPacket?): ByteArray {
-        val source = last?.takeIf { it.pcm.isNotEmpty() }
-        if (source != null) return source.pcm.copyOf()
-        return ByteArray(silenceFrameBytes)
-    }
 }

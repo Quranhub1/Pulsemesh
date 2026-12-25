@@ -25,6 +25,18 @@ class OpusAudioCodecTest {
     }
 
     @Test
+    fun concealmentAdvancesDecoderAndReturnsOnePcmFrame() {
+        val codec = OpusAudioCodec(16_000)
+        val encoded = codec.encode(ByteArray(640))
+        val decoded = codec.decode(encoded)
+        assertEquals(640, decoded.size)
+        val concealed = codec.conceal(decoded, 320)
+        assertEquals(640, concealed.size)
+        val afterLoss = codec.decode(encoded)
+        assertEquals(640, afterLoss.size)
+    }
+
+    @Test
     fun rejectsIncorrectFrameDuration() {
         val codec = OpusAudioCodec(16_000)
         org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {

@@ -1,6 +1,5 @@
 package com.wavelink.voice
 
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -10,7 +9,7 @@ import org.junit.Test
 class JitterBufferTest {
     private val t0 = 1_000L
     private fun packet(sequence: Long, receivedAtMs: Long, size: Int = 4) =
-        AudioPacket(sequence, ByteArray(size) { it.toByte() }, receivedAtMs)
+        AudioPacket(sequence, ByteArray(size) { sequence.toByte() }, receivedAtMs)
 
     @Test fun playsInOrderDespiteReordering() {
         val buffer = JitterBuffer(capacity = 8, initialPlayoutDelayMs = 10,
@@ -21,8 +20,23 @@ class JitterBufferTest {
         assertNull(buffer.poll(t0 + 5))
         assertEquals(0, buffer.poll(t0 + 10)!!.sequence)
         assertEquals(1, buffer.poll(t0 + 20)!!.sequence)
-        assertEquals(2, buffer.poll(t0 + 20)!!.sequence)
+        val finalPacket = buffer.poll(t0 + 20)!!
+        assertEquals(2, finalPacket.sequence)
+        assertEquals(2, finalPacket.payload.last().toInt())
         assertNull(buffer.poll(t0 + 20))
+    }
+
+    @Test
+    fun startupWindowAllowsEarlierReorderedPacketsBeforePlayheadLocks() {
+        val buffer = JitterBuffer(capacity = 8, initialPlayoutDelayMs = 10,
+            minPlayoutDelayMs = 0, maxGapMs = 100, silenceFrameBytes = 4)
+        assertTrue(buffer.enqueue(packet(2, t0)))
+        assertNull(buffer.poll(t0 + 5))
+        assertTrue(buffer.enqueue(packet(0, t0 + 2)))
+        assertTrue(buffer.enqueue(packet(1, t0 + 3)))
+        assertEquals(0, buffer.poll(t0 + 12)!!.sequence)
+        assertEquals(1, buffer.poll(t0 + 20)!!.sequence)
+        assertEquals(2, buffer.poll(t0 + 20)!!.sequence)
     }
 
     @Test fun concealsGapAfterTimeoutAndResumes() {
@@ -39,7 +53,7 @@ class JitterBufferTest {
         assertEquals(1L, buffer.stats().concealedFrames)
     }
 
-    @Test fun repeatsLastFrameForConcealment() {
+    @Test fun marksMissingFrameForCodecSpecificConcealment() {
         val buffer = JitterBuffer(capacity = 8, initialPlayoutDelayMs = 10,
             minPlayoutDelayMs = 0, maxGapMs = 50, silenceFrameBytes = 4)
         val first = ByteArray(4) { 7 }
@@ -48,7 +62,7 @@ class JitterBufferTest {
         assertNull(buffer.poll(t0 + 60))
         val concealed = buffer.poll(t0 + 110)!!
         assertTrue(concealed.concealed)
-        assertArrayEquals(first, concealed.pcm)
+        assertTrue(concealed.payload.isEmpty())
     }
 
     @Test fun dropsLateAndDuplicatePackets() {

@@ -33,8 +33,8 @@ data class CallSignal(
     init {
         require(type.ordinal < CALL_SIGNAL_TYPES) { "Unknown call signal type" }
         require(senderUdpPort == 0 || senderUdpPort in 1..65535) { "Invalid UDP port" }
-        require(codecId == 0 || codecId == 1) { "Unsupported codec id" }
-        require(sampleRateHz == 0 || sampleRateHz == 8_000 || sampleRateHz == 16_000 || sampleRateHz == 48_000) {
+        require(codecId in 0..2) { "Unsupported codec id" }
+        require(sampleRateHz == 0 || sampleRateHz == 8_000 || sampleRateHz == 16_000 || sampleRateHz == 24_000 || sampleRateHz == 48_000) {
             "Unsupported sample rate"
         }
         if (type == CallSignalType.INVITE) {

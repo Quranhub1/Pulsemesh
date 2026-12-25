@@ -14,6 +14,7 @@ import com.wavelink.voice.UdpVoiceCallHandle
 import com.wavelink.voice.UdpVoiceEngine
 import com.wavelink.voice.LogarithmicCodec
 import com.wavelink.voice.PcmCodec
+import com.wavelink.voice.OpusAudioCodec
 import com.wavelink.voice.VoiceCallHandle
 import java.net.Inet4Address
 import java.net.NetworkInterface
@@ -68,6 +69,7 @@ object CallSession {
                     val codec = when (codecId) {
                         0 -> PcmCodec()
                         1 -> LogarithmicCodec()
+                        2 -> OpusAudioCodec(sampleRateHz)
                         else -> throw IllegalArgumentException("Unsupported negotiated voice codec: $codecId")
                     }
                     val engine = UdpVoiceEngine(computeLocalPeerShortId(app), sampleRateHz)
@@ -138,7 +140,13 @@ object CallSession {
             val localFingerprint = com.wavelink.security.AuthenticatedPeerHandshake.fingerprint(identity.public)
             peerDiscovery?.close()
             peerDiscovery = CallPeerDiscovery(signalPort = MeshProtocol.DEFAULT_CONTROL_TCP_PORT, onPeer = { peer ->
-                _discoveredPeers.update { old -> (old.filterNot { it.fingerprint == peer.fingerprint } + peer).sortedBy { it.label } }
+                _discoveredPeers.update { old ->
+                    val previous = old.firstOrNull { it.fingerprint == peer.fingerprint }
+                    val merged = if (previous == null) peer else peer.copy(
+                        supportedCodecIds = previous.supportedCodecIds + peer.supportedCodecIds
+                    )
+                    (old.filterNot { it.fingerprint == peer.fingerprint } + merged).sortedBy { it.label }
+                }
             }).also { it.start(localFingerprint, DeviceNameStore(app).get()) }
             startPeerExpiry()
             manager = created
@@ -166,7 +174,11 @@ object CallSession {
             signalPort = MeshProtocol.DEFAULT_CONTROL_TCP_PORT,
             onPeer = { peer ->
                 _discoveredPeers.update { old ->
-                    (old.filterNot { it.fingerprint == peer.fingerprint } + peer).sortedBy { it.label }
+                    val previous = old.firstOrNull { it.fingerprint == peer.fingerprint }
+                    val merged = if (previous == null) peer else peer.copy(
+                        supportedCodecIds = previous.supportedCodecIds + peer.supportedCodecIds
+                    )
+                    (old.filterNot { it.fingerprint == peer.fingerprint } + merged).sortedBy { it.label }
                 }
             }
         ).also { it.start(fingerprint, name) }
@@ -198,6 +210,8 @@ object CallSession {
             }
             return false
         }
+        val peerCapabilities = _discoveredPeers.value.firstOrNull { it.fingerprint == fingerprint }
+        val selectedCodecId = if (peerCapabilities?.supportedCodecIds?.contains(2) == true) 2 else 1
         val started = current.callPeer(
             peerHost = host,
             peerShortId = host.hashCode(),
@@ -205,7 +219,7 @@ object CallSession {
             expectedFingerprint = fingerprint,
             callerIp = localIp,
             udpPort = MeshProtocol.DEFAULT_VOICE_UDP_PORT,
-            codecId = 1,
+            codecId = selectedCodecId,
             sampleRateHz = 16_000,
             timeoutMs = 15_000L
         )

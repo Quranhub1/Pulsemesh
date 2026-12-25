@@ -3,9 +3,9 @@ package com.wavelink.voice
 /**
  * Converts 16-bit PCM frames to a compact wire representation and back.
  *
- * Implementations must be deterministic and must not depend on call state. The voice engine
- * encodes each captured PCM frame before encryption and decodes each received frame before
- * jitter-buffer playback. Codec IDs are negotiated by call signaling.
+ * The voice engine encodes captured PCM frames before encryption. Received encoded frames are
+ * reordered by transport sequence before decode, so stateful codecs can safely advance decoder
+ * state in order. Codec IDs are carried by call signaling.
  */
 interface AudioCodec {
     /** Wire identifier for this codec (0 = PCM, 1 = interim logarithmic). */
@@ -14,8 +14,15 @@ interface AudioCodec {
     /** Encodes little-endian signed 16-bit PCM. */
     fun encode(pcm16LittleEndian: ByteArray): ByteArray
 
-    /** Decodes this codec's wire representation to little-endian signed 16-bit PCM. */
+    /** Decodes one in-order wire frame to little-endian signed 16-bit PCM. Stateful codecs must be called in sequence order. */
     fun decode(encoded: ByteArray): ByteArray
+
+    /** Reconstructs one missing frame. Stateless codecs default to repeating the last decoded frame or silence. */
+    fun conceal(lastDecodedPcm: ByteArray?, frameSamples: Int): ByteArray {
+        require(frameSamples > 0)
+        val expectedBytes = frameSamples * 2
+        return lastDecodedPcm?.takeIf { it.size == expectedBytes }?.copyOf() ?: ByteArray(expectedBytes)
+    }
 }
 
 /** Uncompressed little-endian PCM; the default for backwards-compatible calls. */
