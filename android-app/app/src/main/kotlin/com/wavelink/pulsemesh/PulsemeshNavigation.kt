@@ -163,7 +163,7 @@ private enum class PulsemeshPage(val title: String, val subtitle: String, val sy
 @Composable
 fun PulsemeshNavigation(
     status: String, identityFingerprint: String, wifiStatus: String, wifiGroupOwnerAddress: String,
-    isWifiGroupOwner: Boolean, callStatus: String, incomingCall: com.wavelink.voice.IncomingCall?,
+    isWifiGroupOwner: Boolean, callStatus: String, callQualityStatus: String, incomingCall: com.wavelink.voice.IncomingCall?,
     transferStatus: String, transferItems: List<TransferSession.FileProgress>, receivedCount: Int, receiverActive: Boolean,
     wifiPeers: List<android.net.wifi.p2p.WifiP2pDevice>, selectedCallPeerAddress: String, selectedCallPeerName: String,
     callPeers: List<DiscoveredCallPeer>, selectedCallPeerFingerprint: String, onSelectDiscoveredCallPeer: (String) -> Unit,
@@ -316,6 +316,13 @@ fun PulsemeshNavigation(
                             }
                             "calls" -> {
                                 Text(callStatus)
+                                if (callQualityStatus.isNotBlank()) {
+                                    Text(
+                                        callQualityStatus,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                                 Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Button(onDiscoverWifi, Modifier.fillMaxWidth()) { Text("Refresh nearby Wi-Fi Direct devices") }
                                 Text("Available secure-call devices (" + callPeers.size + ")", style = MaterialTheme.typography.titleMedium)
