@@ -140,11 +140,11 @@ class MainActivity : ComponentActivity() {
   private val wifiPermissionRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
     if (grants.values.all { it }) startWifiDirect() else wifiStatus = "Nearby Wi-Fi permission was not granted"
   }
-  private var pendingSendAfterPick = false
   private val filePicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-    val shouldSend = pendingSendAfterPick
-    pendingSendAfterPick = false
-    if (uris.isNotEmpty()) copySelectedFiles(uris, sendAfterImport = shouldSend)
+    if (uris.isNotEmpty()) copySelectedFiles(uris)
+  }
+  private val sendFilePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    if (uri != null) copySelectedFiles(listOf(uri), sendAfterImport = true)
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -1470,8 +1470,7 @@ class MainActivity : ComponentActivity() {
       status = "Connect to the peer over Wi-Fi Direct and select its verified fingerprint first"
       return
     }
-    pendingSendAfterPick = true
-    filePicker.launch(arrayOf("*/*"))
+    sendFilePicker.launch(arrayOf("*/*"))
   }
 
   override fun onStop() {
