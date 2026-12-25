@@ -197,9 +197,13 @@ class MainActivity : ComponentActivity() {
           this, pair, { DeviceNameStore(this).get() }
         ) { request, respond ->
           runOnUiThread {
-            pendingPairingRequest = request
-            pendingPairingDecision = respond
-            pairingStatus = "Pairing request received from ${request.deviceName}"
+            if (pendingPairingDecision != null) {
+              respond(false)
+            } else {
+              pendingPairingRequest = request
+              pendingPairingDecision = respond
+              pairingStatus = "Pairing request received from ${request.deviceName}"
+            }
           }
         }.also { it.start() }
       }
@@ -1184,11 +1188,27 @@ class MainActivity : ComponentActivity() {
   }
 
   private fun respondToPairing(approved: Boolean) {
+    val request = pendingPairingRequest
     val decision = pendingPairingDecision
     pendingPairingDecision = null
     pendingPairingRequest = null
+    if (approved && request != null) {
+      runCatching {
+        val registry = TrustedPeerRegistry(this)
+        registry.trustPeerAfterUserConfirmation(request.fingerprint, request.deviceName)
+        val entry = request.fingerprint.lowercase() to request.deviceName
+        val index = trustedPeers.indexOfFirst { it.first.equals(request.fingerprint, true) }
+        if (index >= 0) trustedPeers[index] = entry else trustedPeers.add(entry)
+        trustedPeerFingerprint = request.fingerprint.lowercase()
+        selectedCallPeerFingerprint = request.fingerprint.lowercase()
+      }.onFailure {
+        pairingStatus = it.message ?: "Could not save the confirmed device identity"
+        decision?.invoke(false)
+        return
+      }
+    }
     decision?.invoke(approved)
-    pairingStatus = if (approved) "Pairing approved" else "Pairing declined"
+    pairingStatus = if (approved) "Pairing approved. The device is now trusted and ready for secure connections." else "Pairing declined"
   }
 
   private fun pairDiscoveredPeer(peer: DiscoveredCallPeer) {
@@ -1740,7 +1760,7 @@ class MainActivity : ComponentActivity() {
           val battery = (getSystemService(Context.BATTERY_SERVICE) as BatteryManager)
             .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { value -> value in 0..100 } ?: 0
           val capabilities = if (portalRunning) MeshProtocol.CAP_WEB_PORTAL or MeshProtocol.CAP_MEDIA_SHARE else 0
-          it.start(localPeerShortId(), capabilities, battery)
+          it.start(localPeerShortId(), capabilities, battery, deviceName)
         }
         status = "Scanning and advertising for nearby Pulsemesh devices…"
       }
