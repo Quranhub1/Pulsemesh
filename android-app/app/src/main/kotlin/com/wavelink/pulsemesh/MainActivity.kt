@@ -262,7 +262,7 @@ class MainActivity : ComponentActivity() {
           discoveredPeers = discovered.map { peer ->
             PulsemeshPeerUiItem(
               peer.deviceAddress,
-              "Pulsemesh " + peer.peerShortId.toUInt().toString(16).takeLast(6),
+              peer.deviceName.ifBlank { "Pulsemesh " + peer.peerShortId.toUInt().toString(16).takeLast(6) },
               peer.peerShortId.toUInt().toString(16),
               peer.batteryPercent,
               peer.recommendedRole().name.lowercase().replace('_', ' '),
@@ -1617,7 +1617,7 @@ class MainActivity : ComponentActivity() {
       val battery = (getSystemService(Context.BATTERY_SERVICE) as BatteryManager)
         .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 } ?: 0
       val capabilities = (if (portalRunning) MeshProtocol.CAP_WEB_PORTAL or MeshProtocol.CAP_MEDIA_SHARE else 0)
-      current.start(localPeerShortId(), capabilities, battery)
+      current.start(localPeerShortId(), capabilities, battery, deviceName)
     }.onFailure {
       status = "BLE advertising unavailable: " + (it.message ?: "permission or adapter error")
     }
