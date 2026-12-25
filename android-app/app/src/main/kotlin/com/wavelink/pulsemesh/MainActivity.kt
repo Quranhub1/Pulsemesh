@@ -1202,7 +1202,7 @@ class MainActivity : ComponentActivity() {
       runCatching {
         val remoteName = withContext(Dispatchers.IO) {
           PairingRequestServer.requestPairing(
-            peer.host, DeviceNameStore(this@MainActivity).get(), identity, peer.fingerprint
+            peer.host, DeviceNameStore(this@MainActivity).get(), identity, peer.fingerprint, peer.pairingPort
           )
         }
         TrustedPeerRegistry(this@MainActivity).trustPeerAfterUserConfirmation(peer.fingerprint, remoteName)
