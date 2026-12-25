@@ -14,7 +14,14 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 
-/** Lifecycle-bound Wi-Fi Direct controller with serialized operations and bounded BUSY retries. */
+/**
+ * Lifecycle-bound Wi-Fi Direct controller with serialized operations and bounded BUSY retries.
+ *
+ * WifiP2pDevice.deviceAddress and group-owner IP addresses are transport locators only.
+ * They can change between sessions and must never be treated as Pulsemesh device identity.
+ * Bind a Wi-Fi Direct connection to the authenticated Keystore SHA-256 fingerprint after
+ * the Pulsemesh handshake succeeds.
+ */
 class WifiDirectController(
     context: Context,
     private val onPeersChanged: (List<WifiP2pDevice>) -> Unit,
