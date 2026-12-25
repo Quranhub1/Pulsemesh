@@ -85,6 +85,7 @@ class PairingRequestServer(
             require(request.optInt("version") == VERSION) { "Unsupported pairing protocol" }
             val requesterName = cleanName(request.getString("name"))
             val publicBytes = Base64.getUrlDecoder().decode(request.getString("publicKey"))
+            require(publicBytes.size in 1..4096) { "Invalid requester identity key size" }
             val requesterKey = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(publicBytes))
             val requesterFingerprint = fingerprint(publicBytes)
             require(requesterFingerprint.equals(request.getString("fingerprint"), true)) {
@@ -96,8 +97,9 @@ class PairingRequestServer(
             val now = System.currentTimeMillis()
             seenNonces.entries.removeAll { now - it.value > NONCE_REPLAY_WINDOW_MS }
             require(seenNonces.putIfAbsent(nonceId, now) == null) { "Pairing request was already used" }
-            require(verify(requesterKey, requestPayload(requesterFingerprint, requesterName, nonce),
-                Base64.getUrlDecoder().decode(request.getString("signature")))) {
+            val requestSignature = Base64.getUrlDecoder().decode(request.getString("signature"))
+            require(requestSignature.size in 1..1024) { "Invalid pairing request signature size" }
+            require(verify(requesterKey, requestPayload(requesterFingerprint, requesterName, nonce), requestSignature) {
                 "Invalid pairing request signature"
             }
 
@@ -175,6 +177,7 @@ class PairingRequestServer(
                 require(response.optInt("version") == VERSION) { "Unsupported pairing response" }
                 val remoteName = cleanName(response.getString("name"))
                 val remoteBytes = Base64.getUrlDecoder().decode(response.getString("publicKey"))
+                require(remoteBytes.size in 1..4096) { "Invalid responder identity key size" }
                 val remoteFingerprint = fingerprint(remoteBytes)
                 require(remoteFingerprint.equals(response.getString("fingerprint"), true) &&
                     remoteFingerprint.equals(expectedFingerprint, true)) {
@@ -182,9 +185,11 @@ class PairingRequestServer(
                 }
                 val remoteKey = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(remoteBytes))
                 val approved = response.getBoolean("approved")
+                val responseSignature = Base64.getUrlDecoder().decode(response.getString("signature"))
+                require(responseSignature.size in 1..1024) { "Invalid pairing response signature size" }
                 require(verify(remoteKey, responsePayload(
                     approved, localFingerprint, nonce, remoteFingerprint, remoteName
-                ), Base64.getUrlDecoder().decode(response.getString("signature")))) {
+                ), responseSignature)) {
                     "Invalid signed pairing response"
                 }
                 require(approved) { "The other device declined or did not confirm the pairing request" }
