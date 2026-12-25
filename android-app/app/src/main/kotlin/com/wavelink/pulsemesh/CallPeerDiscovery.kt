@@ -47,11 +47,21 @@ class CallPeerDiscovery(
                         udp.receive(packet)
                         val fields = String(packet.data, packet.offset, packet.length, StandardCharsets.US_ASCII).split('|')
                         val host = (packet.address as? Inet4Address)?.hostAddress
-                        if (fields.size == 3 && fields[0] == MAGIC && host != null) {
+                        if ((fields.size == 3 || fields.size == 5) && fields[0] == MAGIC && host != null) {
                             val port = fields[1].toIntOrNull()
                             val fingerprint = fields[2].lowercase()
-                            if (port != null && port in 1..65535 && fingerprint.matches(Regex("[0-9a-f]{64}")) && fingerprint != localFingerprint.lowercase()) {
-                                onPeer(DiscoveredCallPeer(host, port, fingerprint))
+                            val peerPairingPort = if (fields.size == 5) fields[3].toIntOrNull() else PairingRequestServer.PORT
+                            val peerName = if (fields.size == 5) runCatching {
+                                String(java.util.Base64.getUrlDecoder().decode(fields[4]), StandardCharsets.UTF_8)
+                                    .replace(Regex("[\\r\\n\\u0000-\\u001f]"), " ").take(48)
+                                    .ifBlank { "Pulsemesh device" }
+                            }.getOrDefault("Pulsemesh " + fingerprint.take(8))
+                            else "Pulsemesh " + fingerprint.take(8)
+                            if (port != null && port in 1..65535 &&
+                                peerPairingPort != null && peerPairingPort in 1..65535 &&
+                                fingerprint.matches(Regex("[0-9a-f]{64}")) &&
+                                fingerprint != localFingerprint.lowercase()) {
+                                onPeer(DiscoveredCallPeer(host, port, fingerprint, peerName, peerPairingPort))
                             }
                         }
                     } catch (_: SocketTimeoutException) { }
