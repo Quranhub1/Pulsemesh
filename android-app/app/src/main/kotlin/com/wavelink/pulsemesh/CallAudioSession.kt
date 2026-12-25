@@ -4,7 +4,7 @@ import android.content.Context
 import android.media.AudioManager
 import com.wavelink.voice.UdpVoiceEngine
 import com.wavelink.voice.VoiceCallHandle
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicBoolean\nimport kotlin.math.roundToInt
 
 /**
  * Owns Android's communication audio focus and mode for exactly one voice session.
@@ -40,6 +40,31 @@ internal class CallAudioSession(
         }
         focusGranted = true
         // Keep the system-selected earpiece/Bluetooth route; do not force loudspeaker.
+    }
+
+    @Synchronized
+    fun setSpeakerphone(enabled: Boolean) {
+        check(!closed.get()) { "Call audio session is not active" }
+        audioManager.isSpeakerphoneOn = enabled
+    }
+
+    @Synchronized
+    fun isSpeakerphoneEnabled(): Boolean = audioManager.isSpeakerphoneOn
+
+    @Synchronized
+    fun setCallVolumePercent(percent: Int) {
+        check(!closed.get()) { "Call audio session is not active" }
+        val maximum = audioManager.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL)
+        val target = (maximum * percent.coerceIn(0, 100) / 100f).roundToInt().coerceIn(0, maximum)
+        audioManager.setStreamVolume(AudioManager.STREAM_VOICE_CALL, target, 0)
+    }
+
+    @Synchronized
+    fun callVolumePercent(): Int {
+        val maximum = audioManager.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL)
+        if (maximum <= 0) return 0
+        return (audioManager.getStreamVolume(AudioManager.STREAM_VOICE_CALL) * 100f / maximum)
+            .roundToInt().coerceIn(0, 100)
     }
 
     fun bind(engine: UdpVoiceEngine): VoiceCallHandle = object : VoiceCallHandle {
