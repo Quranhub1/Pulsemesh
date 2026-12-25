@@ -38,6 +38,7 @@ class WifiDirectController(
             operationInFlight = false
             connectionPending = false
             cancelPendingRetry()
+            AdaptiveTransportRuntime.setAvailability(MeshTransport.WIFI_DIRECT, false)
             onStatus("Wi-Fi Direct system channel was interrupted; reconnecting…")
             channel = manager?.initialize(appContext, Looper.getMainLooper(), channelListener)
             if (channel == null) {
@@ -78,6 +79,7 @@ class WifiDirectController(
                 WifiP2pManager.WIFI_P2P_STATE_CHANGED_ACTION -> {
                     val enabled = intent.getIntExtra(WifiP2pManager.EXTRA_WIFI_STATE,
                         WifiP2pManager.WIFI_P2P_STATE_DISABLED) == WifiP2pManager.WIFI_P2P_STATE_ENABLED
+                    if (!enabled) AdaptiveTransportRuntime.setAvailability(MeshTransport.WIFI_DIRECT, false)
                     onStatus(if (enabled) "Wi-Fi Direct is enabled" else "Wi-Fi Direct is disabled")
                 }
                 WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION -> requestPeers()
@@ -301,6 +303,8 @@ class WifiDirectController(
                 handler.postDelayed({ if (isCurrentChannel(ch)) pollConnectionInfo(mgr, ch, attempt + 1) }, CONNECTION_CHECK_INTERVAL_MS)
             } else {
                 connectionPending = false
+                connectionAttemptStartedAtNs = null
+                AdaptiveTransportRuntime.setAvailability(MeshTransport.WIFI_DIRECT, false)
                 onStatus("Wi-Fi Direct connection timed out. Keep both devices nearby and scan the host QR again.")
             }
         }
@@ -338,7 +342,6 @@ class WifiDirectController(
         operationInFlight = false
         connectionPending = false
         connectionAttemptStartedAtNs = null
-        AdaptiveTransportRuntime.setAvailability(MeshTransport.WIFI_DIRECT, false)
     }
 
     companion object {
