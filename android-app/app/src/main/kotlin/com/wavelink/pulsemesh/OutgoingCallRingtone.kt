@@ -63,22 +63,12 @@ internal class OutgoingCallRingtone(context: Context) : AutoCloseable {
         focusRequest = request
 
         try {
-            val afd = appContext.resources.openRawResourceFd(R.raw.look_how_far_ive_come)
-                ?: throw IllegalStateException("Outgoing call ringtone resource is missing")
-            val mediaPlayer = MediaPlayer()
-            try {
-                mediaPlayer.setAudioAttributes(audioAttributes)
-                afd.use {
-                    mediaPlayer.setDataSource(it.fileDescriptor, it.startOffset, it.length)
-                }
-                mediaPlayer.isLooping = true
-                mediaPlayer.prepare()
-                mediaPlayer.start()
-                player = mediaPlayer
-            } catch (error: Exception) {
-                mediaPlayer.release()
-                throw error
-            }
+            val mediaPlayer = MediaPlayer.create(appContext, R.raw.look_how_far_ive_come)
+                ?: throw IllegalStateException("Outgoing call ringtone could not be decoded")
+            mediaPlayer.setAudioAttributes(audioAttributes)
+            mediaPlayer.isLooping = true
+            mediaPlayer.start()
+            player = mediaPlayer
         } catch (error: Exception) {
             abandonFocusLocked()
             throw error
@@ -106,8 +96,4 @@ internal class OutgoingCallRingtone(context: Context) : AutoCloseable {
     }
 
     override fun close() = stop()
-
-    companion object {
-        // Keep this class independent of newer focus APIs; minSdk is 26.
-    }
 }
