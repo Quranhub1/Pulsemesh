@@ -95,6 +95,7 @@ class MainActivity : ComponentActivity() {
   private var trustedFingerprintInput by mutableStateOf("")
   private var trustedPeerLabelInput by mutableStateOf("")
   private var trustedPeerFingerprint by mutableStateOf("")
+  private var selectedCallPeerFingerprint by mutableStateOf("")
   private var isWifiGroupOwner by mutableStateOf(false)
   private var status by mutableStateOf("Ready to discover nearby devices")
   private var identityFingerprint by mutableStateOf("Generating device identity…")
@@ -192,6 +193,7 @@ class MainActivity : ComponentActivity() {
       val callUiState by CallSession.state.collectAsState()
       val transferUi by TransferSession.state.collectAsState()
       val receiverActive by TransferSession.receiverActive.collectAsState()
+      val callPeers by CallSession.discoveredPeers.collectAsState()
       MaterialTheme(
         colorScheme = darkColorScheme(
           primary = Color(0xFF27D7C0),
@@ -217,6 +219,9 @@ class MainActivity : ComponentActivity() {
           receivedCount = transferUi.received,
           receiverActive = receiverActive,
           wifiPeers = wifiPeers.toList(),
+          callPeers = callPeers,
+          selectedCallPeerFingerprint = selectedCallPeerFingerprint,
+          onSelectCallPeer = { selectedCallPeerFingerprint = it },
           discoveredPeers = discovered.map { peer ->
             PulsemeshPeerUiItem(
               peer.deviceAddress,
@@ -269,7 +274,7 @@ class MainActivity : ComponentActivity() {
           onMessageKeyChange = { messageKeyInput = it },
           onMessageChange = { messageInput = it },
           onBroadcast = { sendBroadcastMessage() },
-          onCall = { startVoiceCallToGroupOwner() },
+          onCall = { startVoiceCallToSelectedPeer() },
           onAcceptCall = { acceptIncomingCall(it) },
           onDeclineCall = { declineIncomingCall(it) }
         )
@@ -1623,32 +1628,27 @@ class MainActivity : ComponentActivity() {
     return required.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
   }
 
-  private fun startVoiceCallToGroupOwner() {
+  private fun startVoiceCallToSelectedPeer() {
     if (!hasRecordAudio()) {
-      pendingVoiceAction = { startVoiceCallToGroupOwner() }
+      pendingVoiceAction = { startVoiceCallToSelectedPeer() }
       recordAudioPermission.launch(Manifest.permission.RECORD_AUDIO)
       return
     }
-    startVoiceCall()
-  }
-
-  private fun startVoiceCall() {
-    val host = wifiGroupOwnerAddress
-    val fingerprint = trustedPeerFingerprint
-    if (host.isBlank()) {
-      status = "Voice call unavailable: this device has not joined a Wi-Fi Direct group"
+    val peer = CallSession.discoveredPeers.value.firstOrNull {
+      it.fingerprint.equals(selectedCallPeerFingerprint, ignoreCase = true)
+    }
+    if (peer == null) {
+      status = "Selected device is no longer reachable. Refresh discovery and select it again."
       return
     }
-    if (isWifiGroupOwner) {
-      status = "Open Calls on the connected client device to call this group owner"
-      return
-    }
-    if (fingerprint.isBlank()) {
-      status = "Select and verify the group owner's fingerprint before calling"
+    val trusted = runCatching { TrustedPeerRegistry(this).trustedFingerprints().any { it.equals(peer.fingerprint, true) } }.getOrDefault(false)
+    if (!trusted) {
+      status = "Verify and trust this device's fingerprint before placing a secure call"
       return
     }
     requireNotificationPermission {
-      CallSession.callPeer(host, fingerprint)
+      CallSession.callPeer(peer.host, peer.fingerprint)
+      status = "Calling " + peer.label + " at " + peer.host + "…"
     }
   }
 
