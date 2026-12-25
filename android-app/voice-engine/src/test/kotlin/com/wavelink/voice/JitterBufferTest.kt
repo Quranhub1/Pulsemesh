@@ -1,6 +1,5 @@
 package com.wavelink.voice
 
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -21,7 +20,9 @@ class JitterBufferTest {
         assertNull(buffer.poll(t0 + 5))
         assertEquals(0, buffer.poll(t0 + 10)!!.sequence)
         assertEquals(1, buffer.poll(t0 + 20)!!.sequence)
-        assertEquals(2, buffer.poll(t0 + 20)!!.sequence)
+        val finalPacket = buffer.poll(t0 + 20)!!
+        assertEquals(2, finalPacket.sequence)
+        assertEquals(2, finalPacket.payload.last().toInt())
         assertNull(buffer.poll(t0 + 20))
     }
 
@@ -39,7 +40,7 @@ class JitterBufferTest {
         assertEquals(1L, buffer.stats().concealedFrames)
     }
 
-    @Test fun repeatsLastFrameForConcealment() {
+    @Test fun marksMissingFrameForCodecSpecificConcealment() {
         val buffer = JitterBuffer(capacity = 8, initialPlayoutDelayMs = 10,
             minPlayoutDelayMs = 0, maxGapMs = 50, silenceFrameBytes = 4)
         val first = ByteArray(4) { 7 }
