@@ -1933,14 +1933,14 @@ class MainActivity : ComponentActivity() {
       // Keep the invitation pending while Android displays its runtime permission dialog.
       // Accept only after the user grants microphone access.
       pendingVoiceAction = {
-        if (hasRecordAudio()) CallSession.accept(incoming)
+        if (hasRecordAudio()) CallSession.accept(this, incoming)
         else status = "Microphone permission is required to accept calls"
       }
       status = "Allow microphone access to answer this secure call"
       recordAudioPermission.launch(Manifest.permission.RECORD_AUDIO)
       return
     }
-    CallSession.accept(incoming)
+    CallSession.accept(this, incoming)
   }
 
   private fun hasRecordAudio(): Boolean =
