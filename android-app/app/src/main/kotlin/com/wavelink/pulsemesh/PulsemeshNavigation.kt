@@ -164,7 +164,7 @@ private enum class PulsemeshPage(val title: String, val subtitle: String, val sy
 fun PulsemeshNavigation(
     status: String, identityFingerprint: String, wifiStatus: String, wifiGroupOwnerAddress: String,
     isWifiGroupOwner: Boolean, callStatus: String, incomingCall: com.wavelink.voice.IncomingCall?,
-    transferStatus: String, receivedCount: Int, receiverActive: Boolean,
+    transferStatus: String, transferItems: List<TransferSession.FileProgress>, receivedCount: Int, receiverActive: Boolean,
     wifiPeers: List<android.net.wifi.p2p.WifiP2pDevice>, selectedCallPeerAddress: String, selectedCallPeerName: String,
     callPeers: List<DiscoveredCallPeer>, selectedCallPeerFingerprint: String, onSelectDiscoveredCallPeer: (String) -> Unit,
     discoveredPeers: List<PulsemeshPeerUiItem>,
@@ -382,6 +382,29 @@ fun PulsemeshNavigation(
                             }
                             "sharing" -> {
                                 Text(transferStatus)
+                                transferItems.forEach { item ->
+                                    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF122743))) {
+                                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                Text(item.name, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                                                Text("${item.percent}%")
+                                            }
+                                            LinearProgressIndicator(
+                                                progress = item.percent / 100f,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                            val rate = if (item.bytesPerSecond >= 1_000_000) "%.2f MB/s".format(Locale.US, item.bytesPerSecond / 1_000_000.0)
+                                                else "%.0f KB/s".format(Locale.US, item.bytesPerSecond / 1_000.0)
+                                            Text(
+                                                text = "${item.status} • ${rate}" +
+                                                    if (item.status == "Transferring" && item.bytesPerSecond > 0) " • ${item.remainingSeconds}s remaining" else "",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            if (item.error != null) Text(item.error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                                        }
+                                    }
+                                }
                                 Text(wifiStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text("Select the other device", style = MaterialTheme.typography.titleMedium)
                                 if (wifiPeers.isEmpty()) {
