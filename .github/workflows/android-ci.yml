@@ -51,6 +51,7 @@ jobs:
         run: |
           ./gradlew \
             :shared-protocol:test \
+            :android-app:core-engine:test \
             :android-app:security-vault:testDebugUnitTest \
             :android-app:media-transfer:testDebugUnitTest \
             :android-app:voice-engine:testDebugUnitTest \
