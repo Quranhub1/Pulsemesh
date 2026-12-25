@@ -1859,7 +1859,13 @@ class MainActivity : ComponentActivity() {
 
   override fun onStart() {
     super.onStart()
-    if (wifiDirectController != null && hasWifiPermission()) runCatching { wifiDirectController?.start() }
+    // onStop() closes and clears the lifecycle-bound controller. Always recreate it
+    // when returning to the foreground; otherwise Wi-Fi Direct silently stays offline
+    // until the user manually starts another discovery action.
+    if (hasWifiPermission()) {
+      runCatching { startWifiDirect(discover = false) }
+        .onFailure { wifiStatus = it.message ?: "Could not restore Wi-Fi Direct" }
+    }
     if (discoveryRequested && hasBluetoothPermissions()) startBleScan()
   }
 
