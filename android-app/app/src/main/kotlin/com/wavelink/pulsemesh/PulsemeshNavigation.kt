@@ -271,6 +271,7 @@ fun PulsemeshNavigation(
                                 Button({ scanning = true; onDiscoverWifi() }, Modifier.fillMaxWidth()) { Text("Discover Wi-Fi Direct peers") }
                                 if (wifiGroupOwnerAddress.isNotBlank()) Text("Connected group owner: " + wifiGroupOwnerAddress)
                                 Text("Nearby Pulsemesh devices (" + discoveredPeers.size + ")", style = MaterialTheme.typography.titleMedium)
+                                Text("BLE discovery shows nearby advertisements; connect through Wi-Fi Direct below and verify the peer before calling or sending.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 RadarScreen(
                                     peers = discoveredPeers,
                                     scanning = scanning,
@@ -290,7 +291,7 @@ fun PulsemeshNavigation(
                                             Text("Battery " + peer.batteryPercent + "% • " + peer.roleLabel + " • " + peer.rssi + " dBm",
                                                 style = MaterialTheme.typography.bodySmall)
                                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                Button(onClick = onCall) { Text("Voice call") }
+                                                Button(onClick = { onCall(); page = "calls" }) { Text("Voice call") }
                                                 Button(onClick = onSendFiles) { Text("Send file") }
                                             }
                                         }
