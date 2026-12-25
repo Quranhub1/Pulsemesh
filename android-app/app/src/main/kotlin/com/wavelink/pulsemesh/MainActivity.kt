@@ -231,6 +231,7 @@ class MainActivity : ComponentActivity() {
               if (item.error != null) append(" • ").append(item.error)
             }
           },
+          transferItems = transferUi.files,
           receivedCount = transferUi.received,
           receiverActive = receiverActive,
           wifiPeers = wifiPeers.toList(),
