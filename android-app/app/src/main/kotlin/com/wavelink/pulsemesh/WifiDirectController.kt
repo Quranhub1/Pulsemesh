@@ -29,6 +29,7 @@ class WifiDirectController(
     private var registered = false
     private var closed = false
     private var operationInFlight = false
+    private var connectionPending = false
     private var discoveryAcceptedAt = 0L
     private var discoveryReset: Runnable? = null
 
@@ -201,10 +202,13 @@ class WifiDirectController(
             override fun onSuccess() {
                 operationInFlight = false
                 discoveryAcceptedAt = 0L
-                onStatus("Connection negotiation started. Approve the connection if Android asks.")
+                connectionPending = true
+                onStatus("Connection negotiation started. Waiting for both devices to join the Wi-Fi Direct group…")
+                pollConnectionInfo(mgr, ch, 0)
             }
             override fun onFailure(reason: Int) {
                 operationInFlight = false
+                connectionPending = false
                 if (reason == WifiP2pManager.BUSY && attempt < MAX_BUSY_RETRIES) {
                     val wait = RETRY_BASE_DELAY_MS * (attempt + 1)
                     onStatus("Wi-Fi Direct is busy; retrying connection (${attempt + 1}/$MAX_BUSY_RETRIES)…")
@@ -219,6 +223,24 @@ class WifiDirectController(
                 }
             }
         })
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun pollConnectionInfo(mgr: WifiP2pManager, ch: WifiP2pManager.Channel, attempt: Int) {
+        if (closed || !connectionPending) return
+        mgr.requestConnectionInfo(ch) { info ->
+            if (closed) return@requestConnectionInfo
+            if (info.groupFormed) {
+                connectionPending = false
+                onConnectionChanged(info)
+                onStatus("Wi-Fi Direct connected on this device")
+            } else if (attempt < MAX_CONNECTION_CHECKS) {
+                handler.postDelayed({ pollConnectionInfo(mgr, ch, attempt + 1) }, CONNECTION_CHECK_INTERVAL_MS)
+            } else {
+                connectionPending = false
+                onStatus("Wi-Fi Direct connection timed out. Keep both devices nearby and scan the host QR again.")
+            }
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -245,9 +267,12 @@ class WifiDirectController(
             registered = false
         }
         operationInFlight = false
+        connectionPending = false
     }
 
     companion object {
+        private const val MAX_CONNECTION_CHECKS = 30
+        private const val CONNECTION_CHECK_INTERVAL_MS = 800L
         private const val MAX_BUSY_RETRIES = 3
         private const val RETRY_BASE_DELAY_MS = 1_000L
         private const val DISCOVERY_COOLDOWN_MS = 15_000L

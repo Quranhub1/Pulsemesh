@@ -11,6 +11,8 @@ import com.wavelink.voice.CallState
 import com.wavelink.voice.IncomingCall
 import com.wavelink.voice.UdpVoiceCallHandle
 import com.wavelink.voice.UdpVoiceEngine
+import java.net.Inet4Address
+import java.net.NetworkInterface
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -42,7 +44,6 @@ object CallSession {
         val app = context.applicationContext
         return runCatching {
             val identity = AndroidPeerIdentityStore().getOrCreate()
-            val trusted = TrustedPeerRegistry(app).trustedFingerprints().toSet()
             val created = CallManager(
                 localShortId = computeLocalPeerShortId(app),
                 signalPort = MeshProtocol.DEFAULT_CONTROL_TCP_PORT,
@@ -70,10 +71,20 @@ object CallSession {
                     }
                 },
                 onIncoming = { incoming ->
-                    _state.update { it.copy(incoming = incoming, active = true) }
+                    _state.update {
+                        it.copy(
+                            status = "Incoming call from ${incoming.senderIp} • waiting for answer",
+                            incoming = incoming,
+                            active = true
+                        )
+                    }
                     ensureForeground(app)
                 },
-                trustedFingerprintsForClient = { trusted },
+                trustedFingerprintsForClient = {
+                    // Read the registry for every incoming handshake so peers trusted after
+                    // app startup are immediately recognized without restarting the process.
+                    runCatching { TrustedPeerRegistry(app).trustedFingerprints().toSet() }.getOrDefault(emptySet())
+                },
                 onError = { error ->
                     _state.update { it.copy(status = "Call error: ${error.message ?: error.javaClass.simpleName}") }
                 }
@@ -90,9 +101,9 @@ object CallSession {
     fun callPeer(host: String, fingerprint: String) {
         val context = appContext ?: return
         val current = ensure(context) ?: return
-        val localIp = LocalNetworkIp.first()
+        val localIp = wifiDirectIpv4()
         if (localIp == null) {
-            _state.update { it.copy(status = "No local LAN IPv4 address is available for voice") }
+            _state.update { it.copy(status = "No Wi-Fi Direct interface address is available for voice") }
             return
         }
         _state.update { it.copy(active = true) }
@@ -109,6 +120,30 @@ object CallSession {
             timeoutMs = 15_000L
         )
     }
+
+    /**
+     * Voice signaling advertises the sender address to the remote group owner. Prefer the
+     * Wi-Fi Direct interface; a normal Wi-Fi/mobile address is not routable across the P2P group.
+     */
+    private fun wifiDirectIpv4(): String? = runCatching {
+        val interfaces = NetworkInterface.getNetworkInterfaces() ?: return@runCatching null
+        val candidates = mutableListOf<String>()
+        while (interfaces.hasMoreElements()) {
+            val network = interfaces.nextElement()
+            if (!network.isUp || network.isLoopback) continue
+            val p2pInterface = network.name.contains("p2p", ignoreCase = true)
+            val addresses = network.inetAddresses
+            while (addresses.hasMoreElements()) {
+                val address = addresses.nextElement()
+                if (address is Inet4Address && !address.isLoopbackAddress) {
+                    val value = address.hostAddress ?: continue
+                    if (value.startsWith("192.168.49.")) return@runCatching value
+                    if (p2pInterface) candidates += value
+                }
+            }
+        }
+        candidates.firstOrNull()
+    }.getOrNull()
 
     @Synchronized
     fun accept(incoming: IncomingCall) {
