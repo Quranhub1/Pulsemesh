@@ -151,24 +151,14 @@ object CallSession {
                     }
                 },
                 onIncoming = { incoming ->
-                            outgoingRingtone?.stop()
-                        is CallState.Ringing -> runCatching { outgoingRingtone?.start() }
-                    }
-                    _state.update { old ->
-                        when (newState) {
-                            CallState.Idle -> UiState("Voice idle", null, false)
-                            is CallState.Ringing -> UiState("Calling ${newState.peerHost}...", null, true)
-                            is CallState.Connected -> UiState("In call with ${newState.peerHost}", null, true)
-                            is CallState.Ended -> UiState("Call ended: ${newState.reason}", null, false)
-                        }
-                    }
-                },
-                onIncoming = { incoming ->
+                    outgoingRingtone?.stop()
                     _state.update {
                         it.copy(
                             status = "Incoming call from ${incoming.senderIp} • waiting for answer",
                             incoming = incoming,
-                            active = true
+                            active = true,
+                            speakerphone = false,
+                            callVolumePercent = 50
                         )
                     }
                     ensureForeground(app)
