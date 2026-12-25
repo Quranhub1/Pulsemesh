@@ -139,7 +139,7 @@ object CallSession {
             peerDiscovery?.close()
             peerDiscovery = CallPeerDiscovery(signalPort = MeshProtocol.DEFAULT_CONTROL_TCP_PORT, onPeer = { peer ->
                 _discoveredPeers.update { old -> (old.filterNot { it.fingerprint == peer.fingerprint } + peer).sortedBy { it.label } }
-            }).also { it.start(localFingerprint) }
+            }).also { it.start(localFingerprint, DeviceNameStore(app).get()) }
             startPeerExpiry()
             manager = created
             created
@@ -154,6 +154,22 @@ object CallSession {
         }.getOrNull()?.also {
             appContext = app
         }
+    }
+
+    @Synchronized
+    fun updateAdvertisedDeviceName(name: String) {
+        val app = appContext ?: return
+        val identity = runCatching { AndroidPeerIdentityStore().getOrCreate() }.getOrNull() ?: return
+        val fingerprint = com.wavelink.security.AuthenticatedPeerHandshake.fingerprint(identity.public)
+        peerDiscovery?.close()
+        peerDiscovery = CallPeerDiscovery(
+            signalPort = MeshProtocol.DEFAULT_CONTROL_TCP_PORT,
+            onPeer = { peer ->
+                _discoveredPeers.update { old ->
+                    (old.filterNot { it.fingerprint == peer.fingerprint } + peer).sortedBy { it.label }
+                }
+            }
+        ).also { it.start(fingerprint, name) }
     }
 
     @Synchronized

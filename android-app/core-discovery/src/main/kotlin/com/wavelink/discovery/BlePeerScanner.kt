@@ -27,7 +27,8 @@ data class DiscoveredPeer(
     val rssi: Int,
     val capabilities: Int,
     val batteryPercent: Int,
-    val lastSeenEpochMs: Long
+    val lastSeenEpochMs: Long,
+    val deviceName: String = ""
 ) {
     fun recommendedRole(): NodeRole = when {
         batteryPercent !in 0..100 -> NodeRole.STANDARD
@@ -69,6 +70,7 @@ class BlePeerScanner(
                     rssi = result.rssi,
                     capabilities = advertisement.capabilities,
                     batteryPercent = advertisement.batteryPercent,
+                    deviceName = advertisement.deviceName,
                     lastSeenEpochMs = System.currentTimeMillis()
                 )
             )

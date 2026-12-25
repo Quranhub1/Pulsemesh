@@ -162,7 +162,9 @@ private enum class PulsemeshPage(val title: String, val subtitle: String, val sy
 
 @Composable
 fun PulsemeshNavigation(
-    status: String, identityFingerprint: String, wifiStatus: String, wifiGroupOwnerAddress: String,
+    status: String, identityFingerprint: String, deviceName: String,
+    pendingPairingRequest: IncomingPairingRequest?, pairingStatus: String,
+    wifiStatus: String, wifiGroupOwnerAddress: String,
     isWifiGroupOwner: Boolean, callStatus: String, callQualityStatus: String, incomingCall: com.wavelink.voice.IncomingCall?,
     transferStatus: String, transferItems: List<TransferSession.FileProgress>, receivedCount: Int, receiverActive: Boolean,
     wifiPeers: List<android.net.wifi.p2p.WifiP2pDevice>, selectedCallPeerAddress: String, selectedCallPeerName: String,
@@ -175,6 +177,8 @@ fun PulsemeshNavigation(
     messageKeyInput: String, messageInput: String,
     onDiscover: () -> Unit, onDiscoverWifi: () -> Unit,
     onConnectWifi: (android.net.wifi.p2p.WifiP2pDevice) -> Unit,
+    onDeviceNameChange: (String) -> Unit, onSaveDeviceName: () -> Unit,
+    onPairDiscoveredPeer: (DiscoveredCallPeer) -> Unit, onRespondPairing: (Boolean) -> Unit,
     onTrustLabelChange: (String) -> Unit, onTrustFingerprintChange: (String) -> Unit,
     onTrust: () -> Unit, onSelectTrusted: (String) -> Unit, onForgetTrusted: (String) -> Unit,
     onForgetSelected: () -> Unit, onPickFiles: () -> Unit, onStartReceiver: () -> Unit,
@@ -199,6 +203,20 @@ fun PulsemeshNavigation(
         Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (page == "welcome") {
+                pendingPairingRequest?.let { request ->
+                    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF174C50))) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Device trust request", fontWeight = FontWeight.Bold)
+                            Text(request.deviceName + " wants to add this device to its trusted devices.")
+                            Text("SHA-256: " + request.fingerprint, style = MaterialTheme.typography.labelSmall)
+                            Text("From " + request.host + ". Approve only if you recognize this device.", style = MaterialTheme.typography.bodySmall)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button({ onRespondPairing(true) }) { Text("Confirm") }
+                                TextButton({ onRespondPairing(false) }) { Text("Reject") }
+                            }
+                        }
+                    }
+                }
                 Spacer(Modifier.weight(1f))
                 Image(painterResource(R.drawable.pulsemesh_logo), "Pulsemesh logo",
                     Modifier.size(156.dp).align(Alignment.CenterHorizontally))
@@ -232,6 +250,20 @@ fun PulsemeshNavigation(
                             style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         Text(if (page == "home") "Connect. Share. Stay in sync." else PulsemeshPage.valueOf(page.uppercase()).subtitle,
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                pendingPairingRequest?.let { request ->
+                    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF174C50))) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Device trust request", fontWeight = FontWeight.Bold)
+                            Text(request.deviceName + " wants to add this device to its trusted devices.")
+                            Text("SHA-256: " + request.fingerprint, style = MaterialTheme.typography.labelSmall)
+                            Text("From " + request.host + ". Approve only if you recognize this device.", style = MaterialTheme.typography.bodySmall)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button({ onRespondPairing(true) }) { Text("Confirm") }
+                                TextButton({ onRespondPairing(false) }) { Text("Reject") }
+                            }
+                        }
                     }
                 }
                 if (page == "home") {
@@ -362,7 +394,26 @@ fun PulsemeshNavigation(
                                 } ?: Text("No incoming call", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             "trusted" -> {
-                                Text("Verify a peer's SHA-256 fingerprint out of band before trusting it.")
+                                Text("Nearby devices", style = MaterialTheme.typography.titleMedium)
+                                Text("Select Add device to send a signed request. The other device must confirm before either side saves the identity.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(pairingStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                                val pairablePeers = callPeers.filterNot { peer -> trustedPeers.any { it.first.equals(peer.fingerprint, true) } }
+                                if (pairablePeers.isEmpty()) Text("No untrusted network-discovered devices. Scan nearby devices first.")
+                                else pairablePeers.forEach { peer ->
+                                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF122743))) {
+                                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text(peer.label, fontWeight = FontWeight.SemiBold)
+                                                Text(peer.host, style = MaterialTheme.typography.bodySmall)
+                                                Text(peer.fingerprint, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                            Button({ onPairDiscoveredPeer(peer) }) { Text("Add device") }
+                                        }
+                                    }
+                                }
+                                Text("Manual fingerprint entry", style = MaterialTheme.typography.titleSmall)
+                                Text("Use this only when the peer is not currently discoverable.")
+                                Text("Verify the peer SHA-256 fingerprint out of band before trusting it.")
                                 OutlinedTextField(trustedLabelInput, onTrustLabelChange, label = { Text("Device label") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                                 OutlinedTextField(trustedFingerprintInput, onTrustFingerprintChange, label = { Text("SHA-256 fingerprint") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                                 Button(onTrust, Modifier.fillMaxWidth(),
@@ -490,6 +541,10 @@ fun PulsemeshNavigation(
                                 }
                             }
                             "settings" -> {
+                                Text("Device name", style = MaterialTheme.typography.titleMedium)
+                                OutlinedTextField(value = deviceName, onValueChange = onDeviceNameChange, label = { Text("Name visible to nearby devices") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                Button(onSaveDeviceName, Modifier.fillMaxWidth(), enabled = deviceName.isNotBlank()) { Text("Save device name") }
+                                Text("This name is advertised to other Pulsemesh devices during discovery and pairing.")
                                 Text("Device identity fingerprint", style = MaterialTheme.typography.titleMedium)
                                 Text(identityFingerprint)
                                 Text("Keep this fingerprint private until you intentionally verify it with a peer.")
