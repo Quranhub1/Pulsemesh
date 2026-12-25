@@ -63,8 +63,8 @@ class AdaptiveTransportHealthMonitor(
             .toLong().coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
         samples[transport] = Sample(
             available = true,
-            latencyMs = old?.let { ewma(it.latencyMs, measuredLatency) } ?: measuredLatency,
-            throughputKbps = old?.let { ewma(it.throughputKbps, measuredKbps) } ?: measuredKbps,
+            latencyMs = old?.takeIf { it.latencyMs in 1 until UNKNOWN_LATENCY_MS }?.let { ewma(it.latencyMs, measuredLatency) } ?: measuredLatency,
+            throughputKbps = old?.takeIf { it.throughputKbps > 0 }?.let { ewma(it.throughputKbps, measuredKbps) } ?: measuredKbps,
             failureRate = old?.failureRate?.times(0.5f) ?: 0f,
             batteryCost = batteryCost,
             consecutiveFailures = 0,
