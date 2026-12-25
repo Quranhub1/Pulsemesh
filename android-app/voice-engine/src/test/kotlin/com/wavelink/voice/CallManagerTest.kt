@@ -53,7 +53,9 @@ class CallManagerTest {
             identityPrivateKey = calleeIdentity.private,
             identityPublicKey = calleeIdentity.public,
             trustedFingerprintForClient = { callerFingerprint },
-            createVoiceCall = { _, _, _, _, _ ->
+            createVoiceCall = { _, _, _, _, codecId, sampleRateHz, _ ->
+                assertEquals(1, codecId)
+                assertEquals(16_000, sampleRateHz)
                 FakeVoiceHandle(calleeStarted, calleeStopped)
             },
             onState = { state ->
@@ -76,7 +78,9 @@ class CallManagerTest {
             identityPrivateKey = callerIdentity.private,
             identityPublicKey = callerIdentity.public,
             trustedFingerprintForClient = { calleeFingerprint },
-            createVoiceCall = { _, _, _, _, _ ->
+            createVoiceCall = { _, _, _, _, codecId, sampleRateHz, _ ->
+                assertEquals(1, codecId)
+                assertEquals(16_000, sampleRateHz)
                 FakeVoiceHandle(callerStarted, callerStopped)
             },
             onState = { state ->
