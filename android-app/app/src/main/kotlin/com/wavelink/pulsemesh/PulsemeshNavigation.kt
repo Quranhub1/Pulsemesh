@@ -453,6 +453,60 @@ fun PulsemeshNavigation(
                             }
                             "sharing" -> {
                                 Text(transferStatus)
+                                Text("Choose a trusted recipient", style = MaterialTheme.typography.titleMedium)
+                                if (trustedPeers.isEmpty()) {
+                                    Text("No trusted devices yet. Pair and approve a device before sending securely.")
+                                } else {
+                                    trustedPeers.forEach { entry ->
+                                        val selected = selectedFingerprint.equals(entry.first, ignoreCase = true)
+                                        Card(
+                                            colors = CardDefaults.cardColors(
+                                                containerColor = if (selected) Color(0xFF174C50) else Color(0xFF122743)
+                                            )
+                                        ) {
+                                            Row(
+                                                Modifier.fillMaxWidth().clickable { onSelectTrusted(entry.first) }.padding(12.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(entry.second, fontWeight = FontWeight.SemiBold)
+                                                    Text("Trusted device • ${entry.first.take(16)}…",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
+                                                Text(if (selected) "Selected" else "Select",
+                                                    color = if (selected) Color(0xFF65E7D2) else MaterialTheme.colorScheme.onSurface)
+                                            }
+                                        }
+                                    }
+                                }
+                                Text("Wi-Fi Direct connection", style = MaterialTheme.typography.titleMedium)
+                                if (wifiPeers.isEmpty()) {
+                                    Text("No Wi-Fi Direct peers discovered. Scan again or check that the other device is nearby.")
+                                } else {
+                                    wifiPeers.forEach { peer ->
+                                        val peerName = peer.deviceName.ifBlank { peer.deviceAddress }
+                                        val connected = peer.status == android.net.wifi.p2p.WifiP2pDevice.CONNECTED
+                                        Card(
+                                            colors = CardDefaults.cardColors(
+                                                containerColor = if (selectedCallPeerAddress.equals(peer.deviceAddress, true)) Color(0xFF174C50) else Color(0xFF122743)
+                                            )
+                                        ) {
+                                            Row(
+                                                Modifier.fillMaxWidth().clickable { onSelectCallPeer(peer) }.padding(12.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(peerName, fontWeight = FontWeight.SemiBold)
+                                                    Text(if (connected) "Connected" else "Discovered • ${peer.status}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = if (connected) Color(0xFF65E7D2) else MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
+                                                Text(if (selectedCallPeerAddress.equals(peer.deviceAddress, true)) "Selected" else "Select")
+                                            }
+                                        }
+                                    }
+                                }
                                 transferItems.forEach { item ->
                                     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF122743))) {
                                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
