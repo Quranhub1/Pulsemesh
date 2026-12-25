@@ -5,6 +5,7 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.net.Uri
 
 /**
  * Plays the caller-only outgoing ringback locally and temporarily owns media audio focus.
@@ -63,12 +64,21 @@ internal class OutgoingCallRingtone(context: Context) : AutoCloseable {
         focusRequest = request
 
         try {
-            val mediaPlayer = MediaPlayer.create(appContext, R.raw.look_how_far_ive_come)
-                ?: throw IllegalStateException("Outgoing call ringtone could not be decoded")
-            mediaPlayer.setAudioAttributes(audioAttributes)
-            mediaPlayer.isLooping = true
-            mediaPlayer.start()
-            player = mediaPlayer
+            val mediaPlayer = MediaPlayer()
+            try {
+                mediaPlayer.setAudioAttributes(audioAttributes)
+                val ringtoneUri = Uri.parse(
+                    "android.resource://${appContext.packageName}/${R.raw.look_how_far_ive_come}"
+                )
+                mediaPlayer.setDataSource(appContext, ringtoneUri)
+                mediaPlayer.isLooping = true
+                mediaPlayer.prepare()
+                mediaPlayer.start()
+                player = mediaPlayer
+            } catch (error: Exception) {
+                mediaPlayer.release()
+                throw error
+            }
         } catch (error: Exception) {
             abandonFocusLocked()
             throw error
