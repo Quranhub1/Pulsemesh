@@ -1177,7 +1177,12 @@ class MainActivity : ComponentActivity() {
   }
 
   private fun publishWifiPairingQr(group: WifiP2pGroup?) {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || group == null || !group.isGroupOwner) return
+    if (group == null || !group.isGroupOwner) return
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+      wifiPairingQr = ""
+      wifiStatus = "Wi-Fi Direct host is active. Automatic QR credential pairing requires Android 10 or later on this device."
+      return
+    }
     val ssid = runCatching { group.networkName }.getOrNull().orEmpty()
     val passphrase = runCatching { group.passphrase }.getOrNull().orEmpty()
     if (ssid.isBlank() || passphrase.length !in 8..63) {
