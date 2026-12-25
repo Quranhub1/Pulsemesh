@@ -405,9 +405,9 @@ object CallSession {
     }
 
     fun stopIfIdle(context: Context) {
-        outgoingRingtone?.stop()
         val app = context.applicationContext
         if (_state.value.active || _state.value.incoming != null) return
+        outgoingRingtone?.stop()
         manager?.let { runCatching { it.close() } }
         manager = null
         peerDiscovery?.close()
