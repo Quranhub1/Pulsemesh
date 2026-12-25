@@ -8,26 +8,43 @@ import com.wavelink.media.SharedFileCipher
 import com.wavelink.media.TransferBudget
 import com.wavelink.security.AndroidPeerIdentityStore
 import java.io.File
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 
 /**
- * Process-wide owner of secure file transfers and the UI state shown by [MainActivity].
- *
- * The receiver is a long-lived [SecureChunkedFileTransfer]; the sender runs in an
- * application-scoped coroutine. [TransferService] keeps the process in the foreground
- * (data-sync type) while either is active and updates a persistent notification.
+ * Process-wide owner of authenticated file transfers and observable per-file progress.
+ * Two sends may run concurrently; additional files wait in the same queue.
  */
 object TransferSession {
+    data class FileProgress(
+        val id: String,
+        val name: String,
+        val totalBytes: Long,
+        val sentBytes: Long = 0L,
+        val bytesPerSecond: Long = 0L,
+        val status: String = "Queued",
+        val error: String? = null
+    ) {
+        val percent: Int get() = if (totalBytes <= 0L) 0 else
+            ((sentBytes.coerceIn(0L, totalBytes) * 100L) / totalBytes).toInt()
+        val remainingSeconds: Long get() =
+            if (bytesPerSecond <= 0L) 0L else ((totalBytes - sentBytes).coerceAtLeast(0L) / bytesPerSecond)
+    }
+
     data class UiState(
         val status: String = "Secure file transfer idle",
         val active: Boolean = false,
-        val received: Int = 0
+        val received: Int = 0,
+        val files: List<FileProgress> = emptyList()
     )
 
     private val _state = MutableStateFlow(UiState())
@@ -43,8 +60,9 @@ object TransferSession {
     @Volatile var peerFingerprint: String = ""
         private set
     private var appContext: Context? = null
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private var sendJob: Job? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val sendJobs = ConcurrentHashMap<String, Job>()
+    private val sendSlots = Semaphore(2)
     private val transferBudget = TransferBudget(
         maxConcurrentTransfers = 2,
         maxTotalBytes = 4L * 1024 * 1024 * 1024
@@ -125,9 +143,111 @@ object TransferSession {
         peerFingerprint = ""
         receiverActive.value = false
         _state.update {
-            it.copy(active = it.active && sendActive, status = if (sendActive) it.status else "Secure file transfer idle")
+            it.copy(active = sendActive, status = if (sendActive) it.status else "Secure file transfer idle")
         }
         maybeStopForeground(app)
+    }
+
+    /** Enqueue a batch for one verified peer. At most two files use the link at once. */
+    fun sendFiles(
+        context: Context,
+        files: List<File>,
+        host: String,
+        fingerprint: String,
+        cipher: SharedFileCipher
+    ) {
+        ensure(context)
+        val app = appContext ?: return
+        val validFiles = files.filter { it.isFile && it.canRead() }
+        if (validFiles.isEmpty()) {
+            _state.update { it.copy(status = "No selected files are readable") }
+            return
+        }
+        val rejected = files.size - validFiles.size
+        try {
+            ensureForeground(app)
+        } catch (error: Exception) {
+            _state.update { it.copy(status = "Android could not start the transfer service: ${error.message ?: error.javaClass.simpleName}") }
+            return
+        }
+
+        val entries = validFiles.map { file ->
+            FileProgress(
+                id = UUID.randomUUID().toString(),
+                name = file.name,
+                totalBytes = file.length()
+            )
+        }
+        _state.update { current ->
+            current.copy(
+                active = true,
+                status = "Queued ${entries.size} file(s) for secure transfer" +
+                    if (rejected > 0) "; skipped $rejected unreadable file(s)" else "",
+                files = current.files.filter { it.status in setOf("Queued", "Connecting", "Transferring") } + entries
+            )
+        }
+
+        entries.zip(validFiles).forEach { (entry, file) ->
+            val job = scope.launch {
+                try {
+                    sendSlots.withPermit {
+                        updateFile(entry.id) { it.copy(status = "Connecting") }
+                        val identity = AndroidPeerIdentityStore().getOrCreate()
+                        var lastBytes = 0L
+                        var lastAt = System.nanoTime()
+                        SecureChunkedFileTransfer(transferBudget = transferBudget).use { transfer ->
+                            transfer.sendFileAuthenticated(
+                                host = host,
+                                port = PORT,
+                                file = file,
+                                identityPrivateKey = identity.private,
+                                identityPublicKey = identity.public,
+                                expectedFingerprint = fingerprint,
+                                cipher = cipher,
+                                onProgress = { sent, total ->
+                                    val now = System.nanoTime()
+                                    val elapsed = (now - lastAt).coerceAtLeast(1L) / 1_000_000_000.0
+                                    val rate = ((sent - lastBytes).coerceAtLeast(0L) / elapsed).toLong()
+                                    lastBytes = sent
+                                    lastAt = now
+                                    updateFile(entry.id) {
+                                        it.copy(
+                                            sentBytes = sent.coerceAtMost(total),
+                                            totalBytes = total,
+                                            bytesPerSecond = rate,
+                                            status = if (sent >= total) "Finishing" else "Transferring"
+                                        )
+                                    }
+                                }
+                            )
+                        }
+                        updateFile(entry.id) {
+                            it.copy(sentBytes = it.totalBytes, status = "Completed", bytesPerSecond = 0L)
+                        }
+                    }
+                } catch (error: Exception) {
+                    updateFile(entry.id) {
+                        it.copy(
+                            status = "Failed",
+                            error = error.message ?: error.javaClass.simpleName,
+                            bytesPerSecond = 0L
+                        )
+                    }
+                } finally {
+                    sendJobs.remove(entry.id)
+                    val active = sendActive
+                    _state.update {
+                        it.copy(
+                            active = receiverActive.value || active,
+                            status = if (active) "Secure file transfers in progress" else
+                                "File batch finished — review completed and failed items"
+                        )
+                    }
+                    maybeStopForeground(app)
+                }
+            }
+            sendJobs[entry.id] = job
+        }
     }
 
     fun sendFile(
@@ -136,48 +256,11 @@ object TransferSession {
         host: String,
         fingerprint: String,
         cipher: SharedFileCipher
-    ) {
-        ensure(context)
-        val app = appContext ?: return
-        if (sendActive) {
-            _state.update { it.copy(status = "Another secure transfer is already running") }
-            return
-        }
-        if (!file.isFile || !file.canRead()) {
-            _state.update { it.copy(status = "Selected file is missing or cannot be read: ${file.name}") }
-            return
-        }
-        try {
-            ensureForeground(app)
-        } catch (error: Exception) {
-            _state.update { it.copy(status = "Android could not start the transfer service: ${error.message ?: error.javaClass.simpleName}") }
-            return
-        }
-        _state.update { it.copy(active = true, status = "Authenticating peer and sending ${file.name}") }
-        sendJob = scope.launch {
-            val result = runCatching {
-                val identity = AndroidPeerIdentityStore().getOrCreate()
-                SecureChunkedFileTransfer(transferBudget = transferBudget).use { transfer ->
-                    transfer.sendFileAuthenticated(
-                        host = host,
-                        port = PORT,
-                        file = file,
-                        identityPrivateKey = identity.private,
-                        identityPublicKey = identity.public,
-                        expectedFingerprint = fingerprint,
-                        cipher = cipher
-                    )
-                }
-            }
-            _state.update { current ->
-                current.copy(
-                    status = result.fold(
-                        { "Secure transfer sent and acknowledged: ${file.name}" },
-                        { "Secure transfer failed: ${it.message ?: it.javaClass.simpleName}" }
-                    ),
-                    active = receiverActive.value
-                )
-            }
+    ) = sendFiles(context, listOf(file), host, fingerprint, cipher)
+
+    private fun updateFile(id: String, transform: (FileProgress) -> FileProgress) {
+        _state.update { current ->
+            current.copy(files = current.files.map { if (it.id == id) transform(it) else it })
         }
     }
 
@@ -190,7 +273,7 @@ object TransferSession {
         }
     }
 
-    val sendActive: Boolean get() = sendJob?.isActive == true
+    val sendActive: Boolean get() = sendJobs.values.any { it.isActive }
 
     private fun ensureForeground(app: Context) {
         ContextCompat.startForegroundService(
