@@ -88,6 +88,7 @@ class MainActivity : ComponentActivity() {
   private var wifiDirectController: WifiDirectController? = null
   private var wifiStatus by mutableStateOf("Wi-Fi Direct not started")
   private var wifiGroupOwnerAddress by mutableStateOf("")
+  private var wifiGroupOwnerMac by mutableStateOf("")
   private var wifiConnectionPending by mutableStateOf(false)
   private var wifiPairingQr by mutableStateOf("")
   private var pendingPortalUrl = ""
@@ -276,9 +277,17 @@ class MainActivity : ComponentActivity() {
           onSelectCallPeer = { device ->
             selectedCallPeerAddress = device.deviceAddress
             selectedCallPeerName = device.deviceName.ifBlank { device.deviceAddress }
-            wifiConnectionPending = true
-            wifiStatus = "Selected $selectedCallPeerName. Connecting over Wi-Fi Direct…"
-            requestWifiDirectPermissions(discover = false) { wifiDirectController?.connect(device) }
+            if (isWifiGroupOwner) {
+              wifiStatus = if (device.status == WifiP2pDevice.CONNECTED) {
+                "Selected connected client $selectedCallPeerName"
+              } else {
+                "This phone hosts the group. Select a client marked Connected before calling or sending."
+              }
+            } else {
+              wifiConnectionPending = true
+              wifiStatus = "Selected $selectedCallPeerName. Connecting over Wi-Fi Direct…"
+              requestWifiDirectPermissions(discover = false) { wifiDirectController?.connect(device) }
+            }
           },
           onCall = { startVoiceCallToGroupOwner() },
           onAcceptCall = { acceptIncomingCall(it) },
@@ -1096,7 +1105,11 @@ class MainActivity : ComponentActivity() {
           if (info.groupFormed && pendingPortalUrl.isNotBlank()) openPendingPortal()
           if (!info.groupFormed && pendingPortalUrl.isBlank()) wifiPairingQr = ""
         } },
-        onGroupInfo = { group: WifiP2pGroup? -> runOnUiThread { publishWifiPairingQr(group) } },
+        onGroupInfo = { group: WifiP2pGroup? -> runOnUiThread {
+          if (group != null) wifiGroupOwnerMac = group.owner?.deviceAddress.orEmpty()
+          else if (!wifiConnectionPending) wifiGroupOwnerMac = ""
+          publishWifiPairingQr(group)
+        } },
         onStatus = { message -> runOnUiThread {
           if (message.contains("failed", ignoreCase = true) ||
               message.contains("timed out", ignoreCase = true) ||
@@ -1129,8 +1142,8 @@ class MainActivity : ComponentActivity() {
   }
 
   private fun startSecureReceive() {
-    if (!isWifiGroupOwner) {
-      wifiStatus = "Start the secure receiver on the Wi-Fi Direct group owner device"
+    if (wifiGroupOwnerAddress.isBlank()) {
+      wifiStatus = "Connect to a Wi-Fi Direct peer before waiting for a file"
       return
     }
     TransferSession.startReceiver(
@@ -1148,15 +1161,38 @@ class MainActivity : ComponentActivity() {
   }
 
   private fun sendSharedFile(file: File) {
-    val host = wifiGroupOwnerAddress
+    val host = resolveSelectedPeerHost()
     val expectedFingerprint = trustedPeerFingerprint
-    if (host.isBlank() || isWifiGroupOwner || expectedFingerprint.isBlank()) {
-      wifiStatus = "Cannot send: connect as a Wi-Fi Direct client and select a trusted group-owner fingerprint"
+    if (host.isNullOrBlank() || expectedFingerprint.isBlank()) {
+      wifiStatus = "Cannot send yet: select a connected Wi-Fi Direct peer and its trusted fingerprint"
       return
     }
     TransferSession.sendFile(this, file, host, expectedFingerprint, sharedFileCipher)
     wifiStatus = TransferSession.state.value.status
   }
+
+  /** Resolve the selected peer on either side of the Wi-Fi Direct group. */
+  private fun resolveSelectedPeerHost(): String? {
+    if (wifiGroupOwnerAddress.isBlank() || selectedCallPeerAddress.isBlank()) return null
+    if (!isWifiGroupOwner) {
+      if (wifiGroupOwnerMac.isNotBlank() &&
+        !wifiGroupOwnerMac.equals(selectedCallPeerAddress, ignoreCase = true)) return null
+      return wifiGroupOwnerAddress
+    }
+    return resolveWifiDirectPeerIpv4(selectedCallPeerAddress)
+  }
+
+  /** The group owner learns a connected client's P2P address from the kernel ARP table. */
+  private fun resolveWifiDirectPeerIpv4(macAddress: String): String? = runCatching {
+    File("/proc/net/arp").useLines { lines ->
+      lines.drop(1).mapNotNull { line ->
+        val columns = line.trim().split(Regex("\\s+"))
+        if (columns.size >= 4 &&
+          columns[3].equals(macAddress, ignoreCase = true) &&
+          columns[2] != "0x0") columns[0] else null
+      }.firstOrNull { it.isNotBlank() && !it.startsWith("127.") }
+    }
+  }.getOrNull()
 
   private fun scanPortalQr() {
     wifiStatus = "Opening on-device QR scanner…"
@@ -1644,18 +1680,18 @@ class MainActivity : ComponentActivity() {
   }
 
   private fun startVoiceCall() {
-    val host = wifiGroupOwnerAddress
+    val host = resolveSelectedPeerHost().orEmpty()
     val fingerprint = trustedPeerFingerprint
     if (selectedCallPeerAddress.isBlank()) {
       status = "Select a device from the discovered Wi-Fi Direct list before starting a call"
       return
     }
     if (host.isBlank()) {
-      status = "Selected device is not connected yet. Wait for Wi-Fi Direct to connect, then start the call."
-      return
-    }
-    if (isWifiGroupOwner) {
-      status = "This phone is the Wi-Fi Direct host. The selected client must start the call from its Calls screen."
+      status = if (isWifiGroupOwner) {
+        "Could not resolve the selected client's Wi-Fi Direct address. Confirm that the client is connected and retry."
+      } else {
+        "Selected device is not the connected group owner. Select and connect to the active group owner first."
+      }
       return
     }
     if (fingerprint.isBlank()) {
@@ -1714,10 +1750,10 @@ class MainActivity : ComponentActivity() {
   }
 
   private fun sendSharedFiles() {
-    val host = wifiGroupOwnerAddress
+    val host = resolveSelectedPeerHost()
     val fingerprint = trustedPeerFingerprint
-    if (host.isBlank() || isWifiGroupOwner || fingerprint.isBlank()) {
-      status = "Connect to the peer over Wi-Fi Direct and select its verified fingerprint first"
+    if (host.isNullOrBlank() || fingerprint.isBlank()) {
+      status = "Select a connected Wi-Fi Direct peer and its verified fingerprint first"
       return
     }
     sendFilePicker.launch(arrayOf("*/*"))
