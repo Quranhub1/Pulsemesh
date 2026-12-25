@@ -1675,38 +1675,31 @@ class MainActivity : ComponentActivity() {
     return required.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
   }
 
-  private fun startVoiceCallToGroupOwner() {
+  private fun startVoiceCallToSelectedPeer() {
     if (!hasRecordAudio()) {
-      pendingVoiceAction = { startVoiceCallToGroupOwner() }
+      pendingVoiceAction = { startVoiceCallToSelectedPeer() }
       recordAudioPermission.launch(Manifest.permission.RECORD_AUDIO)
       return
     }
-    startVoiceCall()
-  }
-
-  private fun startVoiceCall() {
-    val host = resolveSelectedPeerHost().orEmpty()
-    val fingerprint = trustedPeerFingerprint
-    if (selectedCallPeerAddress.isBlank()) {
-      status = "Select a device from the discovered Wi-Fi Direct list before starting a call"
+    val peer = CallSession.discoveredPeers.value.firstOrNull {
+      it.fingerprint.equals(selectedCallPeerFingerprint, ignoreCase = true)
+    }
+    if (peer == null) {
+      status = "Selected device is no longer reachable. Refresh discovery and select it again."
       return
     }
-    if (host.isBlank()) {
-      status = if (isWifiGroupOwner) {
-        "Could not resolve the selected client's Wi-Fi Direct address. Confirm that the client is connected and retry."
-      } else {
-        "Selected device is not the connected group owner. Select and connect to the active group owner first."
-      }
+    val trusted = runCatching {
+      TrustedPeerRegistry(this).trustedFingerprints().any { it.equals(peer.fingerprint, ignoreCase = true) }
+    }.getOrDefault(false)
+    if (!trusted) {
+      status = "Verify and trust this device's fingerprint before placing a secure call"
       return
     }
-    if (fingerprint.isBlank()) {
-      status = "Select and verify the group owner's fingerprint before calling"
-      return
+    if (CallSession.callPeer(peer.host, peer.fingerprint)) {
+      status = "Calling " + peer.label + " at " + peer.host + "…"
+    } else {
+      status = CallSession.state.value.status
     }
-    // Notification permission is not a prerequisite for starting a foreground call service.
-    // Android can run the foreground call with its service notification even when drawer
-    // notifications are disabled; do not silently block the user's explicit call action.
-    CallSession.callPeer(host, fingerprint)
   }
 
   private fun acceptIncomingCall(incoming: IncomingCall) {
