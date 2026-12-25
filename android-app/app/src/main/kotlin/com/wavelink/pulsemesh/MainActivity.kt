@@ -1647,8 +1647,11 @@ class MainActivity : ComponentActivity() {
       return
     }
     requireNotificationPermission {
-      CallSession.callPeer(peer.host, peer.fingerprint)
-      status = "Calling " + peer.label + " at " + peer.host + "…"
+      if (CallSession.callPeer(peer.host, peer.fingerprint)) {
+        status = "Calling " + peer.label + " at " + peer.host + "…"
+      } else {
+        status = CallSession.state.value.status
+      }
     }
   }
 
