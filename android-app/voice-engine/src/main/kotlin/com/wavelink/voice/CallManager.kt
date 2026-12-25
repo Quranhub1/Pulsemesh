@@ -204,7 +204,7 @@ class CallManager(
 
             val handle = createVoiceCall(
                 peerHost,
-                peerShortId,
+                acceptSignal.senderShortId,
                 channel.session(),
                 acceptSignal.senderUdpPort,
                 invite.codecId,
