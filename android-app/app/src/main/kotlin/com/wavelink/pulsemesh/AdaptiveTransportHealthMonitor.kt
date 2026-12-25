@@ -77,7 +77,7 @@ class AdaptiveTransportHealthMonitor(
         val old = samples[transport]
         val failures = (old?.consecutiveFailures ?: 0) + 1
         samples[transport] = Sample(
-            available = failures < FAILURES_BEFORE_UNAVAILABLE,
+            available = old?.available == true && failures < FAILURES_BEFORE_UNAVAILABLE,
             latencyMs = old?.latencyMs ?: UNKNOWN_LATENCY_MS,
             throughputKbps = old?.throughputKbps ?: 0,
             failureRate = ((old?.failureRate ?: 0f) * 0.75f + 0.25f).coerceAtMost(1f),
