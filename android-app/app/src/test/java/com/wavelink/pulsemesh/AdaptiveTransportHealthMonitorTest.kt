@@ -56,3 +56,16 @@ class AdaptiveTransportHealthMonitorTest {
         assertEquals(6_400, monitor.observations().single().throughputKbps)
     }
 }
+
+    @Test fun voiceRouteUsesMeasuredCallSetupAndStaysFreshWhileMediaMetricsArrive() {
+        var now = 10_000L
+        val monitor = AdaptiveTransportHealthMonitor(nowMs = { now }, staleAfterMs = 2_000L)
+        monitor.setAvailability(MeshTransport.WIFI_DIRECT, true, latencyMs = 120)
+        assertEquals(MeshTransport.WIFI_DIRECT, monitor.choose(TransferIntent.VOICE).selected)
+        now += 1_500L
+        monitor.setAvailability(MeshTransport.WIFI_DIRECT, true)
+        assertEquals(1, monitor.observations().size)
+        now += 2_001L
+        assertTrue(monitor.observations().isEmpty())
+        assertNull(monitor.choose(TransferIntent.VOICE).selected)
+    }
