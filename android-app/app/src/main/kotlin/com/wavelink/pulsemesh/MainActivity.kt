@@ -1107,10 +1107,6 @@ class MainActivity : ComponentActivity() {
   }
 
   private fun startSecureReceive() {
-    if (!isWifiGroupOwner) {
-      wifiStatus = "Start the secure receiver on the Wi-Fi Direct group owner device"
-      return
-    }
     requireNotificationPermission {
       TransferSession.startReceiver(
         this,
@@ -1128,9 +1124,16 @@ class MainActivity : ComponentActivity() {
   }
 
   private fun sendSharedFile(file: File) {
-    val host = wifiGroupOwnerAddress
+    val host = if (isWifiGroupOwner) TransferSession.peerAddress else wifiGroupOwnerAddress
     val expectedFingerprint = trustedPeerFingerprint
-    if (host.isBlank() || isWifiGroupOwner || expectedFingerprint.isBlank()) return
+    if (host.isBlank() || expectedFingerprint.isBlank()) {
+      wifiStatus = if (isWifiGroupOwner) {
+        "Waiting for the connected device to advertise its secure transfer receiver"
+      } else {
+        "Join a Wi-Fi Direct group and select the verified peer fingerprint first"
+      }
+      return
+    }
     requireNotificationPermission {
       TransferSession.sendFile(this, file, host, expectedFingerprint, sharedFileCipher)
       wifiStatus = "Secure transfer started: " + file.name
@@ -1615,10 +1618,14 @@ class MainActivity : ComponentActivity() {
   }
 
   private fun sendSharedFiles() {
-    val host = wifiGroupOwnerAddress
+    val host = if (isWifiGroupOwner) TransferSession.peerAddress else wifiGroupOwnerAddress
     val fingerprint = trustedPeerFingerprint
-    if (host.isBlank() || isWifiGroupOwner || fingerprint.isBlank()) {
-      status = "Connect to the peer over Wi-Fi Direct and select its verified fingerprint first"
+    if (host.isBlank() || fingerprint.isBlank()) {
+      status = if (isWifiGroupOwner) {
+        "Start the secure receiver on the connected client and wait for peer discovery"
+      } else {
+        "Connect over Wi-Fi Direct and select the verified peer fingerprint first"
+      }
       return
     }
     sendFilePicker.launch(arrayOf("*/*"))
