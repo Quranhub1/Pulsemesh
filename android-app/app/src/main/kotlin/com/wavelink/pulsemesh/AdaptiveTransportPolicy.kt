@@ -21,12 +21,12 @@ data class TransportHealth(
 
 enum class TransferIntent { CONTROL, MESSAGE, FILE, VOICE }
 
-/**
- * Conservative transport selector. BLE is reserved for small control/message payloads;
- * bulk transfers prefer high-throughput links. A candidate with repeated failures is penalized.
- */
+/** Ranks measured, established links. Discovery alone never makes a link eligible. */
 object AdaptiveTransportPolicy {
     fun select(intent: TransferIntent, candidates: List<TransportHealth>): TransportHealth? =
+        rank(intent, candidates).firstOrNull()
+
+    fun rank(intent: TransferIntent, candidates: List<TransportHealth>): List<TransportHealth> =
         candidates.asSequence()
             .filter { it.available && it.failureRate < 0.85f }
             .filter { candidate ->
@@ -36,12 +36,13 @@ object AdaptiveTransportPolicy {
                     TransferIntent.MESSAGE, TransferIntent.CONTROL -> true
                 }
             }
-            .maxByOrNull { score(intent, it) }
+            .sortedByDescending { score(intent, it) }
+            .toList()
 
-    private fun score(intent: TransferIntent, health: TransportHealth): Double {
+    internal fun score(intent: TransferIntent, health: TransportHealth): Double {
         val latencyWeight = if (intent == TransferIntent.VOICE) 3.0 else 1.0
         val throughputWeight = if (intent == TransferIntent.FILE) 2.0 else 0.15
-        val latencyScore = 1_000.0 / (health.latencyMs.coerceAtLeast(1))
+        val latencyScore = 1_000.0 / health.latencyMs.coerceAtLeast(1)
         val throughputScore = kotlin.math.ln1p(health.throughputKbps.toDouble())
         val failurePenalty = health.failureRate * 1_500.0
         val batteryPenalty = health.batteryCost * 120.0
