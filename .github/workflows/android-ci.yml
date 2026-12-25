@@ -50,8 +50,8 @@ jobs:
           PULSEMESH_RELEASE_KEY_PASSWORD: ${{ secrets.PULSEMESH_RELEASE_KEY_PASSWORD }}
         run: |
           ./gradlew \
-            :shared-protocol:test \\
-            :android-app:core-engine:test \\
+            :shared-protocol:test \
+            :android-app:core-engine:test \
             :android-app:security-vault:testDebugUnitTest \
             :android-app:media-transfer:testDebugUnitTest \
             :android-app:voice-engine:testDebugUnitTest \
