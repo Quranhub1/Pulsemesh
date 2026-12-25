@@ -58,3 +58,8 @@ Additional limitations:
 - A production release still needs hardened cross-module quotas, device-to-device integration tests across Android vendors, and a production voice codec/jitter/congestion stack. Release signing is configurable but the checked-in CI/release artifact is unsigned unless signing secrets are provided.
 
 Do not expose the local portal or transport ports to untrusted networks.
+
+
+## Connectivity architecture
+
+See [docs/connectivity.md](docs/connectivity.md) for the transport support matrix, Smart Transport Coordinator, security boundaries, failover contract, Android compatibility notes, and hardware verification plan. The coordinator ranks established authenticated links and provides ordered fallbacks; transport creation and secure session migration remain responsibilities of the owning call/transfer session and must complete a fresh authenticated handshake.
