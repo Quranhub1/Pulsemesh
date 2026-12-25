@@ -7,9 +7,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
-import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
-import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import android.net.wifi.p2p.WifiP2pDevice
 import android.net.wifi.p2p.WifiP2pInfo
 import android.net.wifi.p2p.WifiP2pGroup
@@ -142,6 +139,20 @@ class MainActivity : ComponentActivity() {
 
   private val permissionRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
     if (grants.values.all { it }) startBleScan() else status = "Bluetooth permissions were not granted"
+  }
+
+  private val qrScannerLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+    if (result.resultCode == RESULT_OK) {
+      handleScannedQr(result.data?.getStringExtra(QrScannerActivity.EXTRA_QR_VALUE).orEmpty())
+    } else {
+      wifiStatus = result.data?.getStringExtra(QrScannerActivity.EXTRA_ERROR)
+        ?: "QR scanning cancelled"
+    }
+  }
+
+  private val cameraPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    if (granted) qrScannerLauncher.launch(Intent(this, QrScannerActivity::class.java))
+    else wifiStatus = "Camera permission is required to scan QR codes"
   }
   private val wifiPermissionRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
     val action = pendingWifiPermissionAction
@@ -446,65 +457,67 @@ class MainActivity : ComponentActivity() {
         }
       }
 
-      Card(
-        modifier = Modifier.fillMaxWidth()
-      ) {
-        Column(
-          modifier = Modifier.padding(16.dp),
-          verticalArrangement = Arrangement.spacedBy(12.dp)
+      if (isWifiGroupOwner) {
+        Card(
+          modifier = Modifier.fillMaxWidth()
         ) {
-          Text(
-            text = "Secure File Receiver",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface
-          )
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+          Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
           ) {
-            Button(
-              onClick = if (receiverActive) onStopReceiver else onStartReceiver,
-              modifier = Modifier.weight(1f)
+            Text(
+              text = "Secure File Receiver",
+              style = MaterialTheme.typography.titleMedium,
+              color = MaterialTheme.colorScheme.onSurface
+            )
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-              Text(if (receiverActive) "Stop Receiver" else "Start Receiver")
+              Button(
+                onClick = if (receiverActive) onStopReceiver else onStartReceiver,
+                modifier = Modifier.weight(1f)
+              ) {
+                Text(if (receiverActive) "Stop Receiver" else "Start Receiver")
+              }
             }
+            Text(
+              text = if (receiverActive) "Receiver active — waiting for incoming transfers" else "Start the receiver on this device to accept files",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
           }
-          Text(
-            text = if (receiverActive) "Receiver active — this phone can accept files from a trusted peer" else "Start the receiver on either phone to enable two-way transfers",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-          )
         }
-      }
-
-      Card(
-        modifier = Modifier.fillMaxWidth()
-      ) {
-        Column(
-          modifier = Modifier.padding(16.dp),
-          verticalArrangement = Arrangement.spacedBy(12.dp)
+      } else {
+        Card(
+          modifier = Modifier.fillMaxWidth()
         ) {
-          Text(
-            text = "Send File to Peer",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface
-          )
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+          Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
           ) {
-            Button(
-              onClick = onSendFiles,
-              modifier = Modifier.weight(1f)
+            Text(
+              text = "Send File to Peer",
+              style = MaterialTheme.typography.titleMedium,
+              color = MaterialTheme.colorScheme.onSurface
+            )
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-              Text("Choose & Send File")
+              Button(
+                onClick = onSendFiles,
+                modifier = Modifier.weight(1f)
+              ) {
+                Text("Choose & Send File")
+              }
             }
+            Text(
+              text = "Select a trusted peer, then send a file securely over Wi-Fi Direct",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
           }
-          Text(
-            text = "Select a trusted peer, start its receiver, then send securely over Wi-Fi Direct",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-          )
         }
       }
 
@@ -1105,15 +1118,17 @@ class MainActivity : ComponentActivity() {
   }
 
   private fun startSecureReceive() {
-    requireNotificationPermission {
-      TransferSession.startReceiver(
-        this,
-        outputDir = sharedDirectory,
-        trustedFingerprintsProvider = { TrustedPeerRegistry(this).trustedFingerprints().toSet() },
-        cipher = sharedFileCipher
-      )
-      wifiStatus = "Authenticated receiver started in foreground"
+    if (!isWifiGroupOwner) {
+      wifiStatus = "Start the secure receiver on the Wi-Fi Direct group owner device"
+      return
     }
+    TransferSession.startReceiver(
+      this,
+      outputDir = sharedDirectory,
+      trustedFingerprintsProvider = { TrustedPeerRegistry(this).trustedFingerprints().toSet() },
+      cipher = sharedFileCipher
+    )
+    wifiStatus = TransferSession.state.value.status
   }
 
   private fun stopSecureReceive() {
@@ -1122,69 +1137,135 @@ class MainActivity : ComponentActivity() {
   }
 
   private fun sendSharedFile(file: File) {
+    val host = wifiGroupOwnerAddress
     val expectedFingerprint = trustedPeerFingerprint
-    val discoveredPeerMatchesTrust = TransferSession.peerFingerprint.equals(expectedFingerprint, ignoreCase = true)
-    val host = if (isWifiGroupOwner && discoveredPeerMatchesTrust) TransferSession.peerAddress else if (isWifiGroupOwner) "" else wifiGroupOwnerAddress
-    if (host.isBlank() || expectedFingerprint.isBlank()) {
-      wifiStatus = if (isWifiGroupOwner) {
-        "Waiting for the connected device to advertise its secure transfer receiver"
-      } else {
-        "Join a Wi-Fi Direct group and select the verified peer fingerprint first"
-      }
+    if (host.isBlank() || isWifiGroupOwner || expectedFingerprint.isBlank()) {
+      wifiStatus = "Cannot send: connect as a Wi-Fi Direct client and select a trusted group-owner fingerprint"
       return
     }
-    requireNotificationPermission {
-      TransferSession.sendFile(this, file, host, expectedFingerprint, sharedFileCipher)
-      wifiStatus = "Secure transfer started: " + file.name
-    }
+    TransferSession.sendFile(this, file, host, expectedFingerprint, sharedFileCipher)
+    wifiStatus = TransferSession.state.value.status
   }
 
   private fun scanPortalQr() {
-    wifiStatus = "Opening camera scanner…"
-    val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
-    GmsBarcodeScanning.getClient(this, options).startScan()
-      .addOnSuccessListener { barcode ->
-        val value = barcode.rawValue?.trim().orEmpty()
-        val pairing = runCatching { JSONObject(value) }.getOrNull()
-        if (pairing?.optString("type") == "pulsemesh-wifi-pair" && pairing.optInt("version") == 1) {
-          val ssid = pairing.optString("ssid")
-          val passphrase = pairing.optString("passphrase")
-          val url = pairing.optString("url")
-          val uri = runCatching { Uri.parse(url) }.getOrNull()
-          if (uri == null || uri.scheme != "http" || uri.host.isNullOrBlank() || ssid.isBlank() || passphrase.length !in 8..63) {
-            status = "Pulsemesh Wi-Fi pairing QR is invalid"
-          } else {
-            pendingPortalUrl = url
-            wifiConnectionPending = true
-            wifiStatus = "QR scanned. Preparing Wi-Fi Direct connection…"
-            requestWifiDirectPermissions(discover = false) {
-              wifiDirectController?.connectWithCredentials(ssid, passphrase)
-                ?: run {
-                  pendingPortalUrl = ""
-                  wifiConnectionPending = false
-                  wifiStatus = "Wi-Fi Direct controller could not start"
-                }
-            }
-          }
-        } else {
-          val uri = runCatching { Uri.parse(value) }.getOrNull()
-          if (uri != null && (uri.scheme == "http" || uri.scheme == "https") && !uri.host.isNullOrBlank()) {
-            runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
-              .onFailure { status = "No browser is available to open the portal link" }
-          } else status = "QR code is not a valid Pulsemesh pairing code or portal URL"
-        }
-      }
-      .addOnCanceledListener { wifiStatus = "QR scanning cancelled" }
-      .addOnFailureListener { error -> wifiStatus = "Could not open camera scanner: " + (error.message ?: "Google code scanner unavailable") }
+    wifiStatus = "Opening on-device QR scanner…"
+    if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+      qrScannerLauncher.launch(Intent(this, QrScannerActivity::class.java))
+    } else {
+      cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+    }
   }
 
-  private fun publishWifiPairingQr(group: WifiP2pGroup?) {
-    if (group == null || !group.isGroupOwner) return
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-      wifiPairingQr = ""
-      wifiStatus = "Wi-Fi Direct host is active. Automatic QR credential pairing requires Android 10 or later on this device."
+  private fun handleScannedQr(rawValue: String) {
+    val value = rawValue.trim()
+    if (value.isBlank()) {
+      wifiStatus = "The scanned QR code is empty"
       return
     }
+    val pairing = runCatching { JSONObject(value) }.getOrNull()
+    if (pairing?.optString("type") == "pulsemesh-wifi-pair-legacy" && pairing.optInt("version") == 1) {
+      val url = pairing.optString("url")
+      val uri = runCatching { Uri.parse(url) }.getOrNull()
+      if (uri == null || uri.scheme != "http" || uri.host.isNullOrBlank() || uri.port !in 1..65535) {
+        wifiStatus = "Legacy Pulsemesh pairing QR contains an invalid portal URL"
+      } else {
+        pendingPortalUrl = url
+        wifiConnectionPending = true
+        wifiStatus = "QR scanned. Discovering Wi-Fi Direct hosts; select the host device to finish joining."
+        requestWifiDirectPermissions(discover = true)
+      }
+    } else if (pairing?.optString("type") == "pulsemesh-wifi-pair" && pairing.optInt("version") == 1) {
+      val ssid = pairing.optString("ssid")
+      val passphrase = pairing.optString("passphrase")
+      val url = pairing.optString("url")
+      val uri = runCatching { Uri.parse(url) }.getOrNull()
+      if (uri == null || uri.scheme != "http" || uri.host.isNullOrBlank() ||
+        ssid.isBlank() || passphrase.length !in 8..63) {
+        wifiStatus = "Pulsemesh Wi-Fi pairing QR is invalid"
+      } else {
+        pendingPortalUrl = url
+        wifiConnectionPending = true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+          wifiStatus = "QR scanned. Preparing Wi-Fi Direct connection…"
+          requestWifiDirectPermissions(discover = false) {
+            wifiDirectController?.connectWithCredentials(ssid, passphrase)
+              ?: run {
+                pendingPortalUrl = ""
+                wifiConnectionPending = false
+                wifiStatus = "Wi-Fi Direct controller could not start"
+              }
+          }
+        } else {
+          wifiStatus = "QR scanned. This Android version requires selecting the host from Wi-Fi Direct discovery."
+          requestWifiDirectPermissions(discover = true)
+        }
+      }
+    } else {
+      val uri = runCatching { Uri.parse(value) }.getOrNull()
+      if (uri != null && (uri.scheme == "http" || uri.scheme == "https") && !uri.host.isNullOrBlank()) {
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+          .onFailure { status = "No browser is available to open the portal link" }
+      } else {
+        wifiStatus = "QR code is not a valid Pulsemesh pairing code or portal URL"
+      }
+    }
+  }
+
+  /** Resolve the owner address from the actual P2P interface; OEMs vary interface names/subnets. */
+  private fun resolveWifiDirectHostIpv4(): String? {
+    val interfaces = runCatching { NetworkInterface.getNetworkInterfaces()?.toList().orEmpty() }.getOrDefault(emptyList())
+    val addresses = interfaces.filter { network ->
+      runCatching { network.isUp && !network.isLoopback && network.name.contains("p2p", ignoreCase = true) }.getOrDefault(false)
+    }.flatMap { network -> runCatching { network.inetAddresses.toList() }.getOrDefault(emptyList()) }
+      .filterIsInstance<Inet4Address>().filter { !it.isLoopbackAddress && !it.isLinkLocalAddress }
+      .mapNotNull { it.hostAddress }
+    if (addresses.isNotEmpty()) return addresses.first()
+    return portal.getLocalIpv4Addresses().firstOrNull { it.startsWith("192.168.49.") }
+  }
+
+  /** Local P2P address used to force the verification socket onto Wi-Fi Direct. */
+  private fun resolveWifiDirectClientIpv4(): Inet4Address? {
+    val interfaces = runCatching { NetworkInterface.getNetworkInterfaces()?.toList().orEmpty() }.getOrDefault(emptyList())
+    return interfaces.asSequence().filter { network ->
+      runCatching { network.isUp && !network.isLoopback && network.name.contains("p2p", ignoreCase = true) }.getOrDefault(false)
+    }.flatMap { network -> runCatching { network.inetAddresses.toList().asSequence() }.getOrDefault(emptySequence()) }
+      .filterIsInstance<Inet4Address>().firstOrNull { !it.isLoopbackAddress && !it.isLinkLocalAddress }
+  }
+  private fun publishWifiPairingQr(group: WifiP2pGroup?) {
+    // A null group is the explicit host-created callback used by the Android 8/9 fallback.
+    // If Android supplies group metadata, never publish a host QR from a client device.
+    if (group != null && !group.isGroupOwner) return
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+      lifecycleScope.launch {
+        runCatching {
+          if (!portalRunning) {
+            portal.start()
+            portalRunning = true
+          }
+          var hostAddress: String? = null
+          repeat(30) {
+            if (hostAddress == null) {
+              hostAddress = resolveWifiDirectHostIpv4()
+              if (hostAddress == null) delay(400)
+            }
+          }
+          val resolvedHost = hostAddress ?: error("Wi-Fi Direct host interface is not visible yet. Keep the group active and retry QR.")
+          val url = "http://$resolvedHost:${portal.actualPort}/?token=${portal.accessToken}"
+          portalAddress = url
+          wifiPairingQr = JSONObject()
+            .put("type", "pulsemesh-wifi-pair-legacy")
+            .put("version", 1)
+            .put("url", url)
+            .toString()
+          wifiStatus = "Wi-Fi Direct host ready. Scan this QR, then select this host from Wi-Fi Direct discovery."
+        }.onFailure {
+          wifiPairingQr = ""
+          wifiStatus = it.message ?: "Could not prepare legacy Wi-Fi Direct pairing QR"
+        }
+      }
+      return
+    }
+    if (group == null || !group.isGroupOwner) return
     val ssid = runCatching { group.networkName }.getOrNull().orEmpty()
     val passphrase = runCatching { group.passphrase }.getOrNull().orEmpty()
     if (ssid.isBlank() || passphrase.length !in 8..63) {
@@ -1198,13 +1279,13 @@ class MainActivity : ComponentActivity() {
           portalRunning = true
         }
         var hostAddress: String? = null
-        repeat(15) {
+        repeat(30) {
           if (hostAddress == null) {
-            hostAddress = portal.getLocalIpv4Addresses().firstOrNull { it.startsWith("192.168.49.") }
+            hostAddress = resolveWifiDirectHostIpv4()
             if (hostAddress == null) delay(400)
           }
         }
-        val resolvedHost = hostAddress ?: error("Wi-Fi Direct interface has no 192.168.49.x address yet. Keep the group active and retry QR.")
+        val resolvedHost = hostAddress ?: error("Wi-Fi Direct host interface is not visible yet. Keep the group active and retry QR.")
         val url = "http://$resolvedHost:${portal.actualPort}/?token=${portal.accessToken}"
         portalAddress = url
         wifiPairingQr = JSONObject()
@@ -1235,20 +1316,22 @@ class MainActivity : ComponentActivity() {
     lifecycleScope.launch {
       wifiStatus = "Wi-Fi Direct group formed. Verifying the host portal…"
       val reachable = withContext(Dispatchers.IO) {
-        repeat(20) {
+        repeat(30) {
           val success = runCatching {
             java.net.Socket().use { socket ->
-              socket.connect(java.net.InetSocketAddress(uri.host, uri.port), 1_200)
-              socket.soTimeout = 1_500
+              resolveWifiDirectClientIpv4()?.let { socket.bind(java.net.InetSocketAddress(it, 0)) }
+              socket.connect(java.net.InetSocketAddress(uri.host, uri.port), 2_000)
+              socket.soTimeout = 2_000
               val token = uri.getQueryParameter("token").orEmpty()
-              val request = "GET /?token=$token HTTP/1.1\r\nHost: ${uri.host}\r\nConnection: close\r\n\r\n"
+              if (token.isBlank()) error("Pairing URL has no portal token")
+              val request = "GET /?token=$token HTTP/1.1\r\nHost: " + uri.host + "\r\nConnection: close\r\n\r\n"
               socket.getOutputStream().write(request.toByteArray(Charsets.US_ASCII))
               socket.getOutputStream().flush()
               socket.getInputStream().bufferedReader().readLine().orEmpty().startsWith("HTTP/1.1 200")
             }
           }.getOrDefault(false)
           if (success) return@withContext true
-          delay(600)
+          delay(700)
         }
         false
       }
@@ -1412,7 +1495,7 @@ class MainActivity : ComponentActivity() {
               suffix++
             }
             val plainTemporary = File(filesDir, "share-import-${UUID.randomUUID()}.plain")
-            val encryptedTemporary = File(sharedDirectory, "$destination.name.encrypting")
+            val encryptedTemporary = File(sharedDirectory, "${destination.name}.encrypting")
             val input = contentResolver.openInputStream(uri) ?: error("Cannot open selected file")
             try {
               input.use { source ->
@@ -1617,15 +1700,10 @@ class MainActivity : ComponentActivity() {
   }
 
   private fun sendSharedFiles() {
+    val host = wifiGroupOwnerAddress
     val fingerprint = trustedPeerFingerprint
-    val discoveredPeerMatchesTrust = TransferSession.peerFingerprint.equals(fingerprint, ignoreCase = true)
-    val host = if (isWifiGroupOwner && discoveredPeerMatchesTrust) TransferSession.peerAddress else if (isWifiGroupOwner) "" else wifiGroupOwnerAddress
-    if (host.isBlank() || fingerprint.isBlank()) {
-      status = if (isWifiGroupOwner) {
-        "Start the secure receiver on the connected client and wait for peer discovery"
-      } else {
-        "Connect over Wi-Fi Direct and select the verified peer fingerprint first"
-      }
+    if (host.isBlank() || isWifiGroupOwner || fingerprint.isBlank()) {
+      status = "Connect to the peer over Wi-Fi Direct and select its verified fingerprint first"
       return
     }
     sendFilePicker.launch(arrayOf("*/*"))

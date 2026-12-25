@@ -135,8 +135,12 @@ class WifiDirectController(
             override fun onSuccess() {
                 operationInFlight = false
                 onStatus("Creating Wi-Fi Direct group…")
-                handler.postDelayed({ if (!closed) requestGroupInfo() }, 1_000L)
-                handler.postDelayed({ if (!closed) requestGroupInfo() }, 3_000L)
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                    onGroupInfo(null)
+                } else {
+                    handler.postDelayed({ if (!closed) requestGroupInfo() }, 1_000L)
+                    handler.postDelayed({ if (!closed) requestGroupInfo() }, 3_000L)
+                }
             }
             override fun onFailure(reason: Int) {
                 operationInFlight = false
