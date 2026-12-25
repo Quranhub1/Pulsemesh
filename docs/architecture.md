@@ -37,6 +37,24 @@ AES-256-GCM key (`SharedFileCipher`); the sender decrypts at-rest files before s
 receiver re-encrypts with the receiving device's key before finalizing. The portal also decrypts
 at-rest files on the fly.
 
+
+### Adaptive transport health telemetry
+
+The app's adaptive transport coordinator now receives measured outcomes from the authenticated
+file-transfer path. `AdaptiveTransportHealthMonitor` stores per-transport observations,
+uses an EWMA for measured connection/setup latency and end-to-end goodput, raises a failure
+penalty after unsuccessful attempts, and expires stale observations after 30 seconds. Three
+consecutive failures mark a route unavailable; a later successful transfer restores availability.
+`TransferSession` reports the first-progress delay as a setup-latency proxy, completed
+file bytes and elapsed transfer time as goodput, and transfer exceptions as failures for the
+`LOCAL_WIFI` route.
+
+This is real telemetry for the currently wired authenticated LAN/TCP file-transfer path, not
+proof of multi-radio failover. Nearby Connections, BLE, and Wi-Fi Direct do not yet report
+measured health into this monitor, and active file transfers still use their existing TCP path.
+The coordinator can recommend routes from observations but does not migrate an open socket or
+resume a transfer across transports. Unknown routes are not assumed healthy.
+
 ### Voice
 The app starts a `CallManager` with the device identity. A client can call the connected group
 owner; the group owner can accept/decline an invite. Signaling uses a pinned signed ECDH channel
