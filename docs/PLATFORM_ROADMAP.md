@@ -17,8 +17,9 @@ These foundations are prototypes until tested across real devices and Android ve
 ## Milestone 1 — Resilient network core
 
 - [x] Deterministic transport-selection policy with traffic-class constraints, link scoring and route hysteresis (core policy added in this milestone).
-- [ ] Wire Android BLE, Wi-Fi Direct and LAN observations into the policy.
+- [ ] Wire Android BLE, Wi-Fi Direct, Nearby and LAN observations into the policy and coordinator.
 - [ ] Add bounded health probes, link failure detection and automatic reconnection.
+- [x] Add a stateful route coordinator with per-intent route state, challenger hysteresis and immediate recommendation when the active route disappears (decision layer only; adapters still need wiring).
 - [ ] Add relay route discovery and multi-hop route integration; never forward private payloads without end-to-end authentication.
 - [ ] Add topology diagnostics and distinguish measured signal data from estimates.
 
@@ -74,3 +75,22 @@ Acceptance: protocol compatibility tests, signed extension packages, permission 
 - Signed release builds, reproducible versioning and rollback-ready releases.
 
 A feature is not complete merely because a UI control exists. It must be connected to its real transport/service, handle failure, have tests, and document its operational limits.
+
+
+## Transport coordinator implementation note
+
+`AdaptiveTransportCoordinator` is the stateful decision layer above
+`AdaptiveTransportPolicy`. It accepts measured `TransportHealth` observations per
+traffic intent, maintains an independent active route for each intent, requires a
+configurable number of consecutive challenger wins before migrating away from a
+healthy route, and recommends immediate failover when the active route is no longer
+viable. It does not open sockets, move bytes, probe radios, or preserve transfer
+checkpoints by itself. Those responsibilities remain in the platform adapters and
+transfer service and must be integrated and tested before automatic failover is
+considered complete.
+
+New discovery methods remain capability-gated: NFC and QR are pairing triggers,
+not bulk transports; UWB is optional ranging; Wi-Fi Aware and LocalOnlyHotspot
+require Android/API/device support; WebRTC requires signaling and ICE/STUN/TURN
+policy; USB-C requires a host/accessory implementation. iOS Multipeer Connectivity
+belongs in a separate iOS client.
