@@ -48,7 +48,7 @@ class JitterBufferTest {
         assertNull(buffer.poll(t0 + 60))
         val concealed = buffer.poll(t0 + 110)!!
         assertTrue(concealed.concealed)
-        assertArrayEquals(first, concealed.pcm)
+        assertTrue(concealed.payload.isEmpty())
     }
 
     @Test fun dropsLateAndDuplicatePackets() {
