@@ -169,7 +169,7 @@ fun PulsemeshNavigation(
     trustedPeers: List<Pair<String, String>>, selectedFingerprint: String,
     trustedLabelInput: String, trustedFingerprintInput: String, relayRunning: Boolean,
     relayStatus: String, relayCacheMb: Double, relayMetrics: String, relayPeers: List<RelayPeer>,
-    relayPeerInput: String, portalRunning: Boolean, portalAddress: String, onScanPortal: () -> Unit,
+    relayPeerInput: String, portalRunning: Boolean, portalAddress: String, wifiPairingQr: String, onHostWifiDirect: () -> Unit, onScanPortal: () -> Unit,
     messageKeyInput: String, messageInput: String,
     onDiscover: () -> Unit, onDiscoverWifi: () -> Unit,
     onConnectWifi: (android.net.wifi.p2p.WifiP2pDevice) -> Unit,
@@ -270,6 +270,12 @@ fun PulsemeshNavigation(
                                 Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Button({ scanning = true; onDiscover() }, Modifier.fillMaxWidth()) { Text("Scan Bluetooth devices") }
                                 Button({ scanning = true; onDiscoverWifi() }, Modifier.fillMaxWidth()) { Text("Discover Wi-Fi Direct peers") }
+                                Button(onHostWifiDirect, Modifier.fillMaxWidth()) { Text("Create Wi-Fi Direct group & show QR") }
+                                if (wifiPairingQr.isNotBlank()) {
+                                    Text("Scan this pairing code from the second device to join this Wi-Fi Direct group:")
+                                    PortalQrCode(wifiPairingQr)
+                                    Text("The QR contains the temporary Wi-Fi Direct passphrase and portal access token. Share it only with the intended device.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                                 if (wifiGroupOwnerAddress.isNotBlank()) Text("Connected group owner: " + wifiGroupOwnerAddress)
                                 Text("Nearby Pulsemesh devices (" + discoveredPeers.size + ")", style = MaterialTheme.typography.titleMedium)
                                 Text("BLE discovery shows nearby advertisements; connect through Wi-Fi Direct below and verify the peer before calling or sending.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -368,8 +374,8 @@ fun PulsemeshNavigation(
                                     Text(if (portalRunning) "Stop browser portal" else "Start secure browser portal")
                                 }
                                 if (portalAddress.isNotBlank()) {
-                                    Text("Scan this code with the second device to open the local portal:")
-                                    PortalQrCode(portalAddress.substringBefore("  •  "))
+                                    Text("Portal address:")
+                                    Text(portalAddress, style = MaterialTheme.typography.bodySmall)
                                     Text("Portal address:\n" + portalAddress, style = MaterialTheme.typography.bodySmall)
                                 }
                                 Button(onScanPortal, Modifier.fillMaxWidth()) { Text("Scan portal QR code") }
