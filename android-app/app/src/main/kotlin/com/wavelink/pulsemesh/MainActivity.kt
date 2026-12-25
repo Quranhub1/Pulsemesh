@@ -103,6 +103,11 @@ class MainActivity : ComponentActivity() {
   private var status by mutableStateOf("Ready to discover nearby devices")
   private var identityFingerprint by mutableStateOf("Generating device identity…")
   private var identityKeyPair: KeyPair? = null
+  private var deviceName by mutableStateOf("Pulsemesh device")
+  private var pairingStatus by mutableStateOf("Pairing is ready")
+  private var pendingPairingRequest by mutableStateOf<IncomingPairingRequest?>(null)
+  private var pendingPairingDecision: ((Boolean) -> Unit)? = null
+  private var pairingServer: PairingRequestServer? = null
   private var scanner: BlePeerScanner? = null
   private var advertiser: BlePeerAdvertiser? = null
   private var discoveryRequested = false
@@ -177,6 +182,7 @@ class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     relayPeers.addAll(relayPeerStore.load())
+    deviceName = DeviceNameStore(this).get()
     runCatching {
       val registry = TrustedPeerRegistry(this)
       trustedPeers.clear()
@@ -186,6 +192,16 @@ class MainActivity : ComponentActivity() {
       .onSuccess { pair ->
         identityKeyPair = pair
         identityFingerprint = AuthenticatedPeerHandshake.fingerprint(pair.public)
+        pairingServer?.close()
+        pairingServer = PairingRequestServer(
+          this, pair, { DeviceNameStore(this).get() }
+        ) { request, respond ->
+          runOnUiThread {
+            pendingPairingRequest = request
+            pendingPairingDecision = respond
+            pairingStatus = "Pairing request received from ${request.deviceName}"
+          }
+        }.also { it.start() }
       }
       .onFailure {
         identityFingerprint = "Unavailable"
@@ -213,6 +229,9 @@ class MainActivity : ComponentActivity() {
         PulsemeshNavigation(
           status = status,
           identityFingerprint = identityFingerprint,
+          deviceName = deviceName,
+          pendingPairingRequest = pendingPairingRequest,
+          pairingStatus = pairingStatus,
           wifiStatus = wifiStatus,
           wifiGroupOwnerAddress = wifiGroupOwnerAddress,
           isWifiGroupOwner = isWifiGroupOwner,
@@ -274,6 +293,10 @@ class MainActivity : ComponentActivity() {
             wifiStatus = "Connecting to ${device.deviceName.ifBlank { device.deviceAddress }}…"
             wifiDirectController?.connect(device)
           },
+          onDeviceNameChange = { deviceName = it },
+          onSaveDeviceName = { saveDeviceName() },
+          onPairDiscoveredPeer = { pairDiscoveredPeer(it) },
+          onRespondPairing = { respondToPairing(it) },
           onTrustLabelChange = { trustedPeerLabelInput = it },
           onTrustFingerprintChange = { trustedFingerprintInput = it.trim() },
           onTrust = { trustEnteredPeer() },
@@ -1147,6 +1170,51 @@ class MainActivity : ComponentActivity() {
     }
     runCatching { wifiDirectController?.start(); if (discover) wifiDirectController?.discoverPeers() }
       .onFailure { wifiStatus = it.message ?: "Could not start Wi-Fi Direct" }
+  }
+
+  private fun saveDeviceName() {
+    runCatching {
+      deviceName = DeviceNameStore(this).set(deviceName)
+      CallSession.updateAdvertisedDeviceName(deviceName)
+      pairingStatus = "Device name saved and discovery advertisement refreshed"
+      status = "Your device is now advertised as $deviceName"
+    }.onFailure {
+      pairingStatus = it.message ?: "Could not save device name"
+    }
+  }
+
+  private fun respondToPairing(approved: Boolean) {
+    val decision = pendingPairingDecision
+    pendingPairingDecision = null
+    pendingPairingRequest = null
+    decision?.invoke(approved)
+    pairingStatus = if (approved) "Pairing approved" else "Pairing declined"
+  }
+
+  private fun pairDiscoveredPeer(peer: DiscoveredCallPeer) {
+    val identity = identityKeyPair
+    if (identity == null) {
+      pairingStatus = "Secure device identity is unavailable"
+      return
+    }
+    pairingStatus = "Sending a signed pairing request to ${peer.label}…"
+    lifecycleScope.launch {
+      runCatching {
+        val remoteName = withContext(Dispatchers.IO) {
+          PairingRequestServer.requestPairing(
+            peer.host, DeviceNameStore(this@MainActivity).get(), identity, peer.fingerprint
+          )
+        }
+        TrustedPeerRegistry(this@MainActivity).trustPeerAfterUserConfirmation(peer.fingerprint, remoteName)
+        val index = trustedPeers.indexOfFirst { it.first.equals(peer.fingerprint, true) }
+        val entry = peer.fingerprint.lowercase() to remoteName
+        if (index >= 0) trustedPeers[index] = entry else trustedPeers.add(entry)
+        trustedPeerFingerprint = peer.fingerprint.lowercase()
+        pairingStatus = "Paired with $remoteName. Identity verified and saved on both devices."
+      }.onFailure {
+        pairingStatus = it.message ?: "Device pairing failed"
+      }
+    }
   }
 
   private fun trustEnteredPeer() {
