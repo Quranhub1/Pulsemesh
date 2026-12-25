@@ -1,7 +1,7 @@
 package com.wavelink.pulsemesh
 
 /** Transport candidates are scored from measured quality, not merely advertised signal. */
-enum class MeshTransport { NEARBY, WIFI_DIRECT, LOCAL_WIFI, BLE }
+enum class MeshTransport { NEARBY, WIFI_DIRECT, LOCAL_WIFI, BLE, LORA_MESHTASTIC, WIFI_HALOW, BLE_CODED_PHY, APRS_PACKET_RADIO, WIFI_AWARE, WIFI_60_GHZ, USB4_DIRECT, OPTICAL_QR, DTN_RELAY, UWB_RANGING, ULTRASONIC_PAIRING }
 
 data class TransportHealth(
     val transport: MeshTransport,
@@ -29,13 +29,9 @@ object AdaptiveTransportPolicy {
     fun select(intent: TransferIntent, candidates: List<TransportHealth>): TransportHealth? =
         candidates.asSequence()
             .filter { it.available && it.failureRate < 0.85f }
-            .filter { candidate ->
-                when (intent) {
-                    TransferIntent.FILE -> candidate.transport != MeshTransport.BLE && candidate.throughputKbps > 0
-                    TransferIntent.VOICE -> candidate.transport != MeshTransport.BLE && candidate.latencyMs in 1..1_000
-                    TransferIntent.MESSAGE, TransferIntent.CONTROL -> true
-                }
-            }
+            .filter { TransportCapabilityCatalog.supports(it.transport, intent) }
+            .filter { candidate -> intent != TransferIntent.FILE || candidate.throughputKbps > 0 }
+            .filter { candidate -> intent != TransferIntent.VOICE || candidate.latencyMs in 1..1_000 }
             .maxByOrNull { score(intent, it) }
 
     private fun score(intent: TransferIntent, health: TransportHealth): Double {
@@ -45,9 +41,9 @@ object AdaptiveTransportPolicy {
         val throughputScore = kotlin.math.ln1p(health.throughputKbps.toDouble())
         val failurePenalty = health.failureRate * 1_500.0
         val batteryPenalty = health.batteryCost * 120.0
-        val bleBonus = if (health.transport == MeshTransport.BLE &&
+        val lowPowerRadioBonus = if (health.transport in setOf(MeshTransport.BLE, MeshTransport.BLE_CODED_PHY, MeshTransport.LORA_MESHTASTIC, MeshTransport.APRS_PACKET_RADIO) &&
             intent in setOf(TransferIntent.CONTROL, TransferIntent.MESSAGE)) 15.0 else 0.0
         return latencyScore * latencyWeight + throughputScore * throughputWeight -
-            failurePenalty - batteryPenalty + bleBonus
+            failurePenalty - batteryPenalty + lowPowerRadioBonus
     }
 }
