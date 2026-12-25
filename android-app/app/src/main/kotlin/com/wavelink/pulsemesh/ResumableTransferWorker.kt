@@ -8,8 +8,6 @@ import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
-import androidx.work.ForegroundService
-import androidx.work.ForegroundServiceType
 import com.wavelink.media.SecureChunkedFileTransfer
 import com.wavelink.security.AndroidPeerIdentityStore
 import java.io.File
