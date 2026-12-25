@@ -185,10 +185,12 @@ class CallManager(
                 } catch (error: Exception) {
                     onError(error)
                     runCatching { channel.close() }
+                    onState(CallState.Ended(callId, "signalling channel lost"))
                     return@Thread
                 }
                 if (reply == null) {
                     runCatching { channel.close() }
+                    onState(CallState.Ended(callId, "signalling channel closed"))
                     return@Thread
                 }
                 if (reply.callId != callId) continue
