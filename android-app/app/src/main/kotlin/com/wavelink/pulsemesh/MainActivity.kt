@@ -96,6 +96,8 @@ class MainActivity : ComponentActivity() {
   private var trustedPeerLabelInput by mutableStateOf("")
   private var trustedPeerFingerprint by mutableStateOf("")
   private var isWifiGroupOwner by mutableStateOf(false)
+  private var selectedCallPeerAddress by mutableStateOf("")
+  private var selectedCallPeerName by mutableStateOf("")
   private var status by mutableStateOf("Ready to discover nearby devices")
   private var identityFingerprint by mutableStateOf("Generating device identity…")
   private var identityKeyPair: KeyPair? = null
@@ -217,6 +219,8 @@ class MainActivity : ComponentActivity() {
           receivedCount = transferUi.received,
           receiverActive = receiverActive,
           wifiPeers = wifiPeers.toList(),
+          selectedCallPeerAddress = selectedCallPeerAddress,
+          selectedCallPeerName = selectedCallPeerName,
           discoveredPeers = discovered.map { peer ->
             PulsemeshPeerUiItem(
               peer.deviceAddress,
@@ -269,6 +273,13 @@ class MainActivity : ComponentActivity() {
           onMessageKeyChange = { messageKeyInput = it },
           onMessageChange = { messageInput = it },
           onBroadcast = { sendBroadcastMessage() },
+          onSelectCallPeer = { device ->
+            selectedCallPeerAddress = device.deviceAddress
+            selectedCallPeerName = device.deviceName.ifBlank { device.deviceAddress }
+            wifiConnectionPending = true
+            wifiStatus = "Selected $selectedCallPeerName. Connecting over Wi-Fi Direct…"
+            requestWifiDirectPermissions(discover = false) { wifiDirectController?.connect(device) }
+          },
           onCall = { startVoiceCallToGroupOwner() },
           onAcceptCall = { acceptIncomingCall(it) },
           onDeclineCall = { declineIncomingCall(it) }
@@ -1635,12 +1646,16 @@ class MainActivity : ComponentActivity() {
   private fun startVoiceCall() {
     val host = wifiGroupOwnerAddress
     val fingerprint = trustedPeerFingerprint
+    if (selectedCallPeerAddress.isBlank()) {
+      status = "Select a device from the discovered Wi-Fi Direct list before starting a call"
+      return
+    }
     if (host.isBlank()) {
-      status = "Voice call unavailable: this device has not joined a Wi-Fi Direct group"
+      status = "Selected device is not connected yet. Wait for Wi-Fi Direct to connect, then start the call."
       return
     }
     if (isWifiGroupOwner) {
-      status = "Open Calls on the connected client device to call this group owner"
+      status = "This phone is the Wi-Fi Direct host. The selected client must start the call from its Calls screen."
       return
     }
     if (fingerprint.isBlank()) {
