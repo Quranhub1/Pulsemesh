@@ -158,6 +158,15 @@ object TransferSession {
         }
     }
 
+    fun reportServiceFailure(error: Exception) {
+        _state.update {
+            it.copy(
+                active = receiverActive.value || sendActive,
+                status = "Android transfer service could not stay active: ${error.message ?: error.javaClass.simpleName}"
+            )
+        }
+    }
+
     val sendActive: Boolean get() = sendJob?.isActive == true
 
     private fun ensureForeground(app: Context) {
