@@ -1200,6 +1200,7 @@ class MainActivity : ComponentActivity() {
 
   private fun openPendingPortal() {
     val url = pendingPortalUrl
+    pendingPortalUrl = ""
     val uri = runCatching { Uri.parse(url) }.getOrNull()
     if (uri == null || uri.scheme != "http" || uri.host.isNullOrBlank() || uri.port !in 1..65535) {
       pendingPortalUrl = ""
@@ -1215,7 +1216,7 @@ class MainActivity : ComponentActivity() {
               socket.connect(java.net.InetSocketAddress(uri.host, uri.port), 1_200)
               socket.soTimeout = 1_500
               val token = uri.getQueryParameter("token").orEmpty()
-              val request = "GET /?token=$token HTTP/1.1\\r\\nHost: ${uri.host}\\r\\nConnection: close\\r\\n\\r\\n"
+              val request = "GET /?token=$token HTTP/1.1\r\nHost: ${uri.host}\r\nConnection: close\r\n\r\n"
               socket.getOutputStream().write(request.toByteArray(Charsets.US_ASCII))
               socket.getOutputStream().flush()
               socket.getInputStream().bufferedReader().readLine().orEmpty().startsWith("HTTP/1.1 200")
