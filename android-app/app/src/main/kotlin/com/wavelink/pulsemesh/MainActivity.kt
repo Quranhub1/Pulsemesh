@@ -1370,11 +1370,15 @@ class MainActivity : ComponentActivity() {
    */
   private fun resolveTrustedPeerHost(fingerprint: String): String? {
     if (fingerprint.isBlank()) return null
-    val discoveredClient = TransferSession.peerAddress.takeIf {
-      isWifiGroupOwner &&
+    // A transfer beacon is tied to the receiver's public-key fingerprint and carries
+    // its actual reachable address. Prefer it on both group-owner and group-client
+    // devices; assuming the group-owner address is always the recipient breaks sends
+    // when the selected trusted peer is a connected group client.
+    val advertisedRecipient = TransferSession.peerAddress.takeIf {
+      it.isNotBlank() &&
         TransferSession.peerFingerprint.equals(fingerprint, ignoreCase = true)
     }
-    return discoveredClient ?: resolveSelectedPeerHost()
+    return advertisedRecipient ?: resolveSelectedPeerHost()
   }
 
   /** Resolve the selected peer on either side of the Wi-Fi Direct group. */
