@@ -166,6 +166,8 @@ fun PulsemeshNavigation(
     isWifiGroupOwner: Boolean, callStatus: String, incomingCall: com.wavelink.voice.IncomingCall?,
     transferStatus: String, receivedCount: Int, receiverActive: Boolean,
     wifiPeers: List<android.net.wifi.p2p.WifiP2pDevice>, discoveredPeers: List<PulsemeshPeerUiItem>,
+    nearbyEndpoints: List<Pair<String, String>>, nearbyPendingRequest: Triple<String, String, String>?,
+    onConnectNearby: (String) -> Unit, onAcceptNearby: (String) -> Unit, onRejectNearby: (String) -> Unit,
     trustedPeers: List<Pair<String, String>>, selectedFingerprint: String,
     trustedLabelInput: String, trustedFingerprintInput: String, relayRunning: Boolean,
     relayStatus: String, relayCacheMb: Double, relayMetrics: String, relayPeers: List<RelayPeer>,
@@ -268,8 +270,29 @@ fun PulsemeshNavigation(
                             "devices" -> {
                                 Text(wifiStatus)
                                 Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Button({ scanning = true; onDiscover() }, Modifier.fillMaxWidth()) { Text("Scan Bluetooth devices") }
+                                Button({ scanning = true; onDiscover() }, Modifier.fillMaxWidth()) { Text("Scan BLE + Nearby Connections") }
                                 Button({ scanning = true; onDiscoverWifi() }, Modifier.fillMaxWidth()) { Text("Discover Wi-Fi Direct peers") }
+                                Text("Nearby Connections peers (" + nearbyEndpoints.size + ")", style = MaterialTheme.typography.titleMedium)
+                                nearbyEndpoints.forEach { endpoint ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically) {
+                                        Text(endpoint.second, modifier = Modifier.weight(1f))
+                                        Button({ onConnectNearby(endpoint.first) }) { Text("Connect") }
+                                    }
+                                }
+                                nearbyPendingRequest?.let { request ->
+                                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF3A2D18))) {
+                                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Text("Nearby connection request: " + request.second, fontWeight = FontWeight.Bold)
+                                            Text("Compare this authentication token on both devices before accepting:")
+                                            Text(request.third, color = Color(0xFFFFD48A), fontWeight = FontWeight.Bold)
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Button({ onAcceptNearby(request.first) }) { Text("Accept") }
+                                                OutlinedButton({ onRejectNearby(request.first) }) { Text("Reject") }
+                                            }
+                                        }
+                                    }
+                                }
                                 Button(onHostWifiDirect, Modifier.fillMaxWidth()) { Text("Create Wi-Fi Direct group & show QR") }
                                 Button(onScanPortal, Modifier.fillMaxWidth()) { Text("📷 Scan QR to connect this device") }
                                 if (wifiPairingQr.isNotBlank()) {
