@@ -1164,7 +1164,18 @@ class MainActivity : ComponentActivity() {
       return
     }
     val pairing = runCatching { JSONObject(value) }.getOrNull()
-    if (pairing?.optString("type") == "pulsemesh-wifi-pair" && pairing.optInt("version") == 1) {
+    if (pairing?.optString("type") == "pulsemesh-wifi-pair-legacy" && pairing.optInt("version") == 1) {
+      val url = pairing.optString("url")
+      val uri = runCatching { Uri.parse(url) }.getOrNull()
+      if (uri == null || uri.scheme != "http" || uri.host.isNullOrBlank() || uri.port !in 1..65535) {
+        wifiStatus = "Legacy Pulsemesh pairing QR contains an invalid portal URL"
+      } else {
+        pendingPortalUrl = url
+        wifiConnectionPending = true
+        wifiStatus = "QR scanned. Discovering Wi-Fi Direct hosts; select the host device to finish joining."
+        requestWifiDirectPermissions(discover = true)
+      }
+    } else if (pairing?.optString("type") == "pulsemesh-wifi-pair" && pairing.optInt("version") == 1) {
       val ssid = pairing.optString("ssid")
       val passphrase = pairing.optString("passphrase")
       val url = pairing.optString("url")
@@ -1202,12 +1213,37 @@ class MainActivity : ComponentActivity() {
   }
 
   private fun publishWifiPairingQr(group: WifiP2pGroup?) {
-    if (group == null || !group.isGroupOwner) return
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-      wifiPairingQr = ""
-      wifiStatus = "Wi-Fi Direct host is active. Automatic QR credential pairing requires Android 10 or later on this device."
+      lifecycleScope.launch {
+        runCatching {
+          if (!portalRunning) {
+            portal.start()
+            portalRunning = true
+          }
+          var hostAddress: String? = null
+          repeat(15) {
+            if (hostAddress == null) {
+              hostAddress = portal.getLocalIpv4Addresses().firstOrNull { it.startsWith("192.168.49.") }
+              if (hostAddress == null) delay(400)
+            }
+          }
+          val resolvedHost = hostAddress ?: error("Wi-Fi Direct interface address is not ready; retry QR")
+          val url = "http://$resolvedHost:${portal.actualPort}/?token=${portal.accessToken}"
+          portalAddress = url
+          wifiPairingQr = JSONObject()
+            .put("type", "pulsemesh-wifi-pair-legacy")
+            .put("version", 1)
+            .put("url", url)
+            .toString()
+          wifiStatus = "Wi-Fi Direct host ready. Scan this QR, then select this host from Wi-Fi Direct discovery."
+        }.onFailure {
+          wifiPairingQr = ""
+          wifiStatus = it.message ?: "Could not prepare legacy Wi-Fi Direct pairing QR"
+        }
+      }
       return
     }
+    if (group == null || !group.isGroupOwner) return
     val ssid = runCatching { group.networkName }.getOrNull().orEmpty()
     val passphrase = runCatching { group.passphrase }.getOrNull().orEmpty()
     if (ssid.isBlank() || passphrase.length !in 8..63) {
