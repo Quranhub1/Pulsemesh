@@ -324,10 +324,18 @@ class WifiDirectController(
         val mgr = manager ?: return
         val ch = channel ?: return
         mgr.requestConnectionInfo(ch) { info ->
-            if (isCurrentChannel(ch)) {
-                AdaptiveTransportRuntime.setAvailability(MeshTransport.WIFI_DIRECT, info.groupFormed)
-                onConnectionChanged(info)
+            if (!isCurrentChannel(ch)) return@requestConnectionInfo
+            if (info.groupFormed) {
+                // A connection broadcast can arrive before the connect() polling callback.
+                // Treat the framework's formed-group state as authoritative and stop polling.
+                connectionPending = false
+                connectionAttemptStartedAtNs = null
+                cancelPendingRetry()
+            } else if (!connectionPending) {
+                connectionAttemptStartedAtNs = null
             }
+            AdaptiveTransportRuntime.setAvailability(MeshTransport.WIFI_DIRECT, info.groupFormed)
+            onConnectionChanged(info)
         }
     }
 
