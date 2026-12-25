@@ -9,7 +9,7 @@ import org.junit.Test
 class JitterBufferTest {
     private val t0 = 1_000L
     private fun packet(sequence: Long, receivedAtMs: Long, size: Int = 4) =
-        AudioPacket(sequence, ByteArray(size) { it.toByte() }, receivedAtMs)
+        AudioPacket(sequence, ByteArray(size) { sequence.toByte() }, receivedAtMs)
 
     @Test fun playsInOrderDespiteReordering() {
         val buffer = JitterBuffer(capacity = 8, initialPlayoutDelayMs = 10,
