@@ -1437,7 +1437,7 @@ class MainActivity : ComponentActivity() {
 
   private fun sendSharedFile(file: File) = sendSharedFiles(listOf(file))
 
-  private fun sendSharedFiles(files: List<File>) {
+  private fun sendSharedFiles(files: List<File>, deleteAfterSend: Boolean = false) {
     val expectedFingerprint = trustedPeerFingerprint
     val host = resolveTrustedPeerHost(expectedFingerprint)
     if (host.isNullOrBlank() || expectedFingerprint.isBlank()) {
@@ -1448,7 +1448,7 @@ class MainActivity : ComponentActivity() {
       }
       return
     }
-    TransferSession.sendFiles(this, files, host, expectedFingerprint, sharedFileCipher)
+    TransferSession.sendFiles(this, files, host, expectedFingerprint, sharedFileCipher, deleteAfterSend)
     wifiStatus = TransferSession.state.value.status
   }
 
@@ -1832,58 +1832,72 @@ class MainActivity : ComponentActivity() {
   private fun copySelectedFiles(uris: List<Uri>, sendAfterImport: Boolean = false) {
     lifecycleScope.launch {
       val result = withContext(Dispatchers.IO) {
-        val importedFiles = mutableListOf<File>()
+        val selectedFiles = mutableListOf<File>()
         val errors = mutableListOf<String>()
         for (uri in uris) {
+          var temporary: File? = null
           try {
             val suppliedName = queryDisplayName(uri) ?: "shared-file"
-            val safeName = suppliedName.substringAfterLast('/').substringAfterLast('\\')
+            val safeName = suppliedName.substringAfterLast('/').substringAfterLast('\\\\')
               .replace(Regex("[^A-Za-z0-9._ -]"), "_").take(120).ifBlank { "shared-file" }
-            var destination = File(sharedDirectory, safeName)
-            var suffix = 1
-            while (destination.exists()) {
-              val stem = safeName.substringBeforeLast('.', safeName)
-              val extension = safeName.substringAfterLast('.', "").let { if (it == safeName) "" else ".$it" }
-              destination = File(sharedDirectory, "$stem ($suffix)$extension")
-              suffix++
-            }
-            val plainTemporary = File(filesDir, "share-import-${UUID.randomUUID()}.plain")
-            val encryptedTemporary = File(sharedDirectory, "${destination.name}.encrypting")
             val input = contentResolver.openInputStream(uri) ?: error("Cannot open selected file")
-            try {
-              input.use { source ->
-                plainTemporary.outputStream().use { target -> source.copyTo(target) }
+            if (sendAfterImport) {
+              // Send directly from one app-private staging copy. The transfer protocol
+              // encrypts every frame, so encrypting this file at rest first would add a
+              // complete extra read/write pass and then require decrypting it while sending.
+              val staging = File(cacheDir, "pulsemesh-send-${UUID.randomUUID()}-$safeName")
+              temporary = staging
+              input.use { source -> staging.outputStream().use { target -> source.copyTo(target, 256 * 1024) } }
+              selectedFiles += staging
+            } else {
+              var destination = File(sharedDirectory, safeName)
+              var suffix = 1
+              while (destination.exists()) {
+                val stem = safeName.substringBeforeLast('.', safeName)
+                val extension = safeName.substringAfterLast('.', "").let { if (it == safeName) "" else ".$it" }
+                destination = File(sharedDirectory, "$stem ($suffix)$extension")
+                suffix++
               }
-              sharedFileCipher.encrypt(
-                plaintext = plainTemporary.inputStream(),
-                ciphertext = encryptedTemporary.outputStream(),
-                aad = safeName.toByteArray(),
-                plaintextSize = plainTemporary.length()
-              )
-              check(encryptedTemporary.renameTo(destination)) { "Could not finalize encrypted file" }
-              importedFiles += destination
-            } finally {
-              plainTemporary.delete()
-              encryptedTemporary.delete()
+              val plainTemporary = File(filesDir, "share-import-${UUID.randomUUID()}.plain")
+              val encryptedTemporary = File(sharedDirectory, "${destination.name}.encrypting")
+              try {
+                input.use { source ->
+                  plainTemporary.outputStream().use { target -> source.copyTo(target, 256 * 1024) }
+                }
+                sharedFileCipher.encrypt(
+                  plaintext = plainTemporary.inputStream(),
+                  ciphertext = encryptedTemporary.outputStream(),
+                  aad = safeName.toByteArray(),
+                  plaintextSize = plainTemporary.length()
+                )
+                check(encryptedTemporary.renameTo(destination)) { "Could not finalize encrypted file" }
+                selectedFiles += destination
+              } finally {
+                plainTemporary.delete()
+                encryptedTemporary.delete()
+              }
             }
           } catch (error: Exception) {
+            temporary?.delete()
             errors += error.message ?: "File copy failed"
           }
         }
-        importedFiles to errors
+        selectedFiles to errors
       }
-      status = if (result.second.isEmpty()) {
+      status = if (sendAfterImport) {
+        "Prepared ${result.first.size} file(s) for direct secure sending" +
+          if (result.second.isEmpty()) "" else "; ${result.second.size} could not be opened"
+      } else if (result.second.isEmpty()) {
         "Added ${result.first.size} file(s) to the local share folder"
       } else {
         "Added ${result.first.size} file(s); ${result.second.size} could not be copied"
       }
-      refreshAdvertisement()
+      if (!sendAfterImport) refreshAdvertisement()
       if (sendAfterImport && result.first.isNotEmpty()) {
-        sendSharedFiles(result.first)
+        sendSharedFiles(result.first, deleteAfterSend = true)
       }
     }
   }
-
   private fun queryDisplayName(uri: Uri): String? {
     var cursor: Cursor? = null
     return try {
