@@ -50,7 +50,9 @@ class ConnectivityNetworkMonitor(context: Context) : AutoCloseable {
     fun start() {
         if (registered) return
         val request = NetworkRequest.Builder()
-            .clearCapabilities()
+            // Builder requests INTERNET by default. Remove it without clearCapabilities(),
+            // which is only available from API 30, so API 26-29 can observe local-only links.
+            .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED)
             .build()
         runCatching {
