@@ -342,7 +342,7 @@ fun PulsemeshNavigation(
                                 Text("Selected: " + selectedCallPeerName.ifBlank { "No device selected" }, color = MaterialTheme.colorScheme.primary)
                                 Text("Verify and select the matching trusted fingerprint before calling.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Button(onCall, Modifier.fillMaxWidth(),
-                                    enabled = selectedCallPeerAddress.isNotBlank() && wifiGroupOwnerAddress.isNotBlank() && !isWifiGroupOwner && selectedFingerprint.isNotBlank()) {
+                                    enabled = selectedCallPeerAddress.isNotBlank() && wifiGroupOwnerAddress.isNotBlank() && selectedFingerprint.isNotBlank()) {
                                     Text("Start secure voice call")
                                 }
                                 incomingCall?.let { incoming ->
@@ -384,7 +384,7 @@ fun PulsemeshNavigation(
                                 Text(wifiStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text("Choose the action for this phone:", style = MaterialTheme.typography.titleMedium)
                                 Button(onSendFiles, Modifier.fillMaxWidth(),
-                                    enabled = wifiGroupOwnerAddress.isNotBlank() && !isWifiGroupOwner && selectedFingerprint.isNotBlank()) {
+                                    enabled = wifiGroupOwnerAddress.isNotBlank() && selectedCallPeerAddress.isNotBlank() && selectedFingerprint.isNotBlank()) {
                                     Text("Send File")
                                 }
                                 Button(onStartReceiver, Modifier.fillMaxWidth(),
@@ -395,8 +395,8 @@ fun PulsemeshNavigation(
                                     Text("Receiver is active. Keep Pulsemesh open; it is waiting for a trusted device to send a file.",
                                         color = MaterialTheme.colorScheme.primary)
                                     Button(onStopReceiver, Modifier.fillMaxWidth()) { Text("Stop receiving") }
-                                } else if (!isWifiGroupOwner) {
-                                    Text("To receive a file, create the Wi-Fi Direct group on this phone, then tap Receive File. The connected peer can then choose Send File.",
+                                } else {
+                                    Text("Tap Receive File on the phone that should receive. On the other phone, select this device and tap Send File. Both phones must be connected and trusted.",
                                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Text("Received files: " + receivedCount)
