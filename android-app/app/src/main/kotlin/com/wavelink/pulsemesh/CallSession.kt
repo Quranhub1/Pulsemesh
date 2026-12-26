@@ -156,7 +156,7 @@ object CallSession {
                             _callHistory.value = callHistoryStore?.all().orEmpty()
                         }
                     }
-                    _state.update {
+                    _state.update { current ->
                         when (newState) {
                             CallState.Idle -> UiState("Voice idle", null, false)
                             is CallState.Ringing -> UiState("Calling ${newState.peerHost}...", null, true)
@@ -165,7 +165,16 @@ object CallSession {
                                 speakerphone = activeAudioSession?.isSpeakerphoneEnabled() ?: false,
                                 callVolumePercent = activeAudioSession?.callVolumePercent() ?: 50
                             )
-                            is CallState.Ended -> UiState("Call ended: ${newState.reason}", null, false)
+                            is CallState.Ended -> UiState(
+                                if (current.status.startsWith("Call failed:") ||
+                                    current.status.startsWith("Could not accept call:")) {
+                                    current.status
+                                } else {
+                                    "Call ended: ${newState.reason}"
+                                },
+                                null,
+                                false
+                            )
                         }
                     }
                 },
