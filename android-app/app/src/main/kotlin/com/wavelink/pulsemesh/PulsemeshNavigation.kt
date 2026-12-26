@@ -187,6 +187,7 @@ fun PulsemeshNavigation(
     onStopReceiver: () -> Unit, onSendFiles: () -> Unit, onTogglePortal: () -> Unit,
     onToggleRelay: () -> Unit, onRelayPeerChange: (String) -> Unit, onAddRelayPeer: () -> Unit,
     onRemoveRelayPeer: (RelayPeer) -> Unit, onMessageKeyChange: (String) -> Unit,
+    onCopyMessageKey: () -> Unit, onCopyIdentityFingerprint: () -> Unit,
     onMessageChange: (String) -> Unit, onBroadcast: () -> Unit, onSelectCallPeer: (android.net.wifi.p2p.WifiP2pDevice) -> Unit, onCall: () -> Unit,
     onAcceptCall: (com.wavelink.voice.IncomingCall) -> Unit,
     onDeclineCall: (com.wavelink.voice.IncomingCall) -> Unit
@@ -723,6 +724,10 @@ fun PulsemeshNavigation(
                                 Text("Messages require an active relay and a matching 32-byte shared key.")
                                 OutlinedTextField(messageKeyInput, onMessageKeyChange, label = { Text("Shared message key (base64)") },
                                     modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                Text("A key is generated automatically and stored protected by Android Keystore. Copy the same key to every device that should read these messages.")
+                                Button(onCopyMessageKey, Modifier.fillMaxWidth(), enabled = messageKeyInput.isNotBlank()) {
+                                    Text("Copy shared message key")
+                                }
                                 OutlinedTextField(messageInput, onMessageChange, label = { Text("Message to broadcast") },
                                     modifier = Modifier.fillMaxWidth())
                                 Button(onBroadcast, Modifier.fillMaxWidth(), enabled = relayRunning && messageInput.isNotBlank()) {
@@ -736,7 +741,11 @@ fun PulsemeshNavigation(
                                 Text("This name is advertised to other Pulsemesh devices during discovery and pairing.")
                                 Text("Device identity fingerprint", style = MaterialTheme.typography.titleMedium)
                                 Text(identityFingerprint)
-                                Text("Keep this fingerprint private until you intentionally verify it with a peer.")
+                                Text("Share this fingerprint through a trusted channel so another device can verify your identity before pairing.")
+                                Button(onCopyIdentityFingerprint, Modifier.fillMaxWidth(),
+                                    enabled = identityFingerprint.matches(Regex("(?i)[0-9a-f]{64}"))) {
+                                    Text("Copy device fingerprint")
+                                }
                                 Text("Application status", style = MaterialTheme.typography.titleMedium)
                                 Text(status)
                                 Text("Network status: " + wifiStatus)
