@@ -156,7 +156,6 @@ private enum class PulsemeshPage(val title: String, val subtitle: String, val sy
     TRUSTED("Trusted devices", "Manage verified peer identities", "✓"),
     SHARING("File sharing", "Select, receive and securely send files", "⇧"),
     PORTAL("Browser portal", "Share files on your local network", "⌘"),
-    RELAY("Relay network", "Store, forward and inspect mesh traffic", "◈"),
     MESSAGES("Mesh messages", "Broadcast encrypted messages", "✉"),
     SETTINGS("Settings & identity", "Device identity and application status", "⚙")
 }
@@ -249,9 +248,10 @@ fun PulsemeshNavigation(
                     }
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(if (page == "home") "PULSEMESH" else PulsemeshPage.valueOf(page.uppercase()).title,
+                        val currentPage = PulsemeshPage.values().firstOrNull { it.name.equals(page, ignoreCase = true) }
+                    Text(if (page == "home") "PULSEMESH" else currentPage?.title ?: "PULSEMESH",
                             style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text(if (page == "home") "Connect. Share. Stay in sync." else PulsemeshPage.valueOf(page.uppercase()).subtitle,
+                    Text(if (page == "home") "Connect. Share. Stay in sync." else currentPage?.subtitle ?: "Connect. Share. Stay in sync.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -278,7 +278,10 @@ fun PulsemeshNavigation(
                         entries.chunked(2).forEach { pair ->
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 pair.forEach { item ->
-                                    Card(Modifier.weight(1f).clickable { page = item.name.lowercase() },
+                                    Card(Modifier.weight(1f).clickable {
+                                        page = item.name.lowercase()
+                                        if (item == PulsemeshPage.MESSAGES && !relayRunning) onToggleRelay()
+                                    },
                                         colors = CardDefaults.cardColors(containerColor = Color(0xFF122743))) {
                                         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                             Text(item.symbol, color = Color(0xFF65E7D2), style = MaterialTheme.typography.headlineMedium)
@@ -322,13 +325,6 @@ fun PulsemeshNavigation(
                                     scanning = scanning,
                                     modifier = Modifier.fillMaxWidth().height(300.dp)
                                 )
-                                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF122743))) {
-                                    Column(Modifier.fillMaxWidth().padding(14.dp)) {
-                                        Text("Relay storage", color = Color(0xFF65E7D2))
-                                        Text("%.1f MB / 250 MB".format(Locale.ROOT, relayCacheMb),
-                                            style = MaterialTheme.typography.titleLarge)
-                                    }
-                                }
                                 discoveredPeers.forEach { peer ->
                                     Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF122743))) {
                                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -705,23 +701,8 @@ fun PulsemeshNavigation(
                                 Button(onScanPortal, Modifier.fillMaxWidth()) { Text("Scan portal QR code") }
                                 Text("The QR code contains a private, time-limited portal access link. Share it only with trusted devices on the same local network.")
                             }
-                            "relay" -> {
-                                Text(relayStatus)
-                                Button(onToggleRelay, Modifier.fillMaxWidth()) { Text(if (relayRunning) "Stop relay node" else "Start relay node") }
-                                Text("Relay cache: " + "%.1f MB".format(Locale.ROOT, relayCacheMb))
-                                Text(relayMetrics)
-                                OutlinedTextField(relayPeerInput, onRelayPeerChange, label = { Text("Relay host:port") },
-                                    modifier = Modifier.fillMaxWidth(), singleLine = true)
-                                Button(onAddRelayPeer) { Text("Add relay peer") }
-                                relayPeers.forEach { peer ->
-                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                        Text(peer.host + ":" + peer.port, modifier = Modifier.weight(1f))
-                                        TextButton({ onRemoveRelayPeer(peer) }) { Text("Remove") }
-                                    }
-                                }
-                            }
                             "messages" -> {
-                                Text("Messages require an active relay and a matching 32-byte shared key.")
+                                Text("Encrypted messages use background mesh routing. A matching 32-byte shared key is required on participating devices.")
                                 OutlinedTextField(messageKeyInput, onMessageKeyChange, label = { Text("Shared message key (base64)") },
                                     modifier = Modifier.fillMaxWidth(), singleLine = true)
                                 Text("A key is generated automatically and stored protected by Android Keystore. Copy the same key to every device that should read these messages.")
@@ -750,7 +731,7 @@ fun PulsemeshNavigation(
                                 Text(status)
                                 Text("Network status: " + wifiStatus)
                                 Text("Transfer status: " + transferStatus)
-                                Text("Relay status: " + relayStatus)
+                                Text("Mesh routing: " + if (relayRunning) "Active" else "Standby")
                             }
                         }
                     }
