@@ -52,6 +52,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +64,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.size
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import com.wavelink.discovery.BlePeerAdvertiser
 import com.wavelink.discovery.BlePeerScanner
@@ -127,6 +130,7 @@ class MainActivity : ComponentActivity() {
   // All received and locally shared files live in one dedicated app-internal folder.
   // This is private to Pulsemesh (not the public Downloads directory).
   private val sharedDirectory by lazy { File(filesDir, "Pulsemesh").apply { mkdirs() } }
+  private var localSharedFiles by mutableStateOf<List<File>>(emptyList())
   private val sharedFileCipher by lazy { AndroidKeystoreSharedFileCipher() }
   // Bind to all interfaces: the first IPv4 address can change when Wi-Fi/Wi-Fi Direct
   // comes up after this Activity is created. The portal is local-network-only and bearer-token
@@ -145,6 +149,7 @@ class MainActivity : ComponentActivity() {
   private var relayPeerInput by mutableStateOf("")
   private var messageKeyInput by mutableStateOf("")
   private var messageInput by mutableStateOf("")
+  private var themeMode by mutableStateOf("system")
   private var pendingVoiceAction: (() -> Unit)? = null
   private var pendingNotificationAction: (() -> Unit)? = null
 
@@ -200,6 +205,8 @@ class MainActivity : ComponentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    themeMode = getSharedPreferences("pulsemesh_settings", MODE_PRIVATE).getString("theme_mode", "system") ?: "system"
+    refreshLocalSharedFiles()
     messageKeyInput = runCatching { MeshMessageKeyStore(this).getOrCreateBase64() }
       .getOrElse { status = "Message key could not be loaded: ${it.message ?: it.javaClass.simpleName}"; "" }
     relayPeers.addAll(relayPeerStore.load())
@@ -245,8 +252,13 @@ class MainActivity : ComponentActivity() {
       val callHistory by CallSession.callHistory.collectAsState()
       val transferUi by TransferSession.state.collectAsState()
       val receiverActive by TransferSession.receiverActive.collectAsState()
+      val useDarkTheme = when (themeMode) {
+        "light" -> false
+        "dark" -> true
+        else -> isSystemInDarkTheme()
+      }
       MaterialTheme(
-        colorScheme = darkColorScheme(
+        colorScheme = if (useDarkTheme) darkColorScheme(
           primary = Color(0xFF27D7C0),
           onPrimary = Color(0xFF06201E),
           secondary = Color(0xFF5B9CFF),
@@ -256,6 +268,16 @@ class MainActivity : ComponentActivity() {
           surface = Color(0xFF101D35),
           onSurface = Color(0xFFF2F6FF),
           onSurfaceVariant = Color(0xFFB8C8DD)
+        ) else lightColorScheme(
+          primary = Color(0xFF087F73),
+          onPrimary = Color.White,
+          secondary = Color(0xFF245FA8),
+          onSecondary = Color.White,
+          tertiary = Color(0xFF9A5700),
+          background = Color(0xFFF4F7FB),
+          surface = Color.White,
+          onSurface = Color(0xFF142033),
+          onSurfaceVariant = Color(0xFF526176)
         )
       ) {
         PulsemeshNavigation(
@@ -291,6 +313,8 @@ class MainActivity : ComponentActivity() {
             }
           },
           transferItems = transferUi.files,
+          onCancelTransfer = { TransferSession.cancelTransfer(it) },
+          onRetryTransfer = { TransferSession.retryTransfer(it) },
           receivedCount = transferUi.received,
           receiverActive = receiverActive,
           wifiPeers = wifiPeers.toList(),
@@ -326,6 +350,7 @@ class MainActivity : ComponentActivity() {
           onScanPortal = { scanPortalQr() },
           messageKeyInput = messageKeyInput,
           messageInput = messageInput,
+          receivedMessages = RelayRuntime.receivedMessages.toList(),
           onDiscover = { requestScanPermissions() },
           onDiscoverWifi = { requestWifiDirectPermissions() },
           onConnectWifi = { device ->
@@ -364,6 +389,17 @@ class MainActivity : ComponentActivity() {
           onCopyIdentityFingerprint = { copyToClipboard("Pulsemesh device fingerprint", identityFingerprint) },
           onMessageChange = { messageInput = it },
           onBroadcast = { sendBroadcastMessage() },
+          localSharedFiles = localSharedFiles,
+          onRefreshLocalFiles = { refreshLocalSharedFiles() },
+          onOpenLocalFile = { openLocalSharedFile(it) },
+          onDeleteLocalFile = { deleteLocalSharedFile(it) },
+          themeMode = themeMode,
+          onThemeModeChange = { mode ->
+            if (mode in setOf("system", "light", "dark")) {
+              themeMode = mode
+              getSharedPreferences("pulsemesh_settings", MODE_PRIVATE).edit().putString("theme_mode", mode).apply()
+            }
+          },
           onSelectCallPeer = { device ->
             selectedCallPeerAddress = device.deviceAddress
             selectedCallPeerName = device.deviceName.ifBlank { device.deviceAddress }
@@ -1371,6 +1407,7 @@ class MainActivity : ComponentActivity() {
         runOnUiThread {
           lifecycleScope.launch {
             val published = withContext(Dispatchers.IO) { publishReceivedFile(encryptedFile) }
+            refreshLocalSharedFiles()
             wifiStatus = published.fold(
               onSuccess = { "Received and saved to Internal storage/Pulsemesh/${it.name}" },
               onFailure = { "Received securely, but could not publish playable file: ${it.message ?: "storage error"}" }
@@ -1909,12 +1946,61 @@ class MainActivity : ComponentActivity() {
       } else {
         "Added ${result.first.size} file(s); ${result.second.size} could not be copied"
       }
-      if (!sendAfterImport) refreshAdvertisement()
+      if (!sendAfterImport) {
+        refreshLocalSharedFiles()
+        refreshAdvertisement()
+      }
       if (sendAfterImport && result.first.isNotEmpty()) {
         sendSharedFiles(result.first, deleteAfterSend = true)
       }
     }
   }
+  private fun refreshLocalSharedFiles() {
+    localSharedFiles = sharedDirectory.listFiles()
+      ?.filter { it.isFile && !it.name.endsWith(".encrypting") && !it.name.endsWith(".plain") }
+      ?.sortedByDescending { it.lastModified() }
+      ?: emptyList()
+  }
+
+  private fun deleteLocalSharedFile(file: File) {
+    if (file.parentFile != sharedDirectory || !file.isFile) return
+    val deleted = runCatching { file.delete() }.getOrDefault(false)
+    refreshLocalSharedFiles()
+    status = if (deleted) "Deleted ${file.name}" else "Could not delete ${file.name}"
+    refreshAdvertisement()
+  }
+
+  private fun openLocalSharedFile(file: File) {
+    if (file.parentFile != sharedDirectory || !file.isFile) {
+      status = "File is no longer available"
+      refreshLocalSharedFiles()
+      return
+    }
+    lifecycleScope.launch {
+      val result = runCatching {
+        val openDirectory = File(cacheDir, "pulsemesh-open").apply { mkdirs() }
+        val safeName = file.name.replace(Regex("[^A-Za-z0-9._ -]"), "_")
+        val plain = File(openDirectory, safeName)
+        withContext(Dispatchers.IO) {
+          file.inputStream().use { input ->
+            plain.outputStream().use { output ->
+              sharedFileCipher.decrypt(input, output, file.name.toByteArray())
+            }
+          }
+        }
+        val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", plain)
+        val mime = MimeTypeMap.getSingleton()
+          .getMimeTypeFromExtension(plain.extension.lowercase()) ?: "*/*"
+        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime)
+          .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        startActivity(intent)
+      }
+      result.onFailure { error ->
+        status = "Could not open ${file.name}: ${error.message ?: error.javaClass.simpleName}"
+      }
+    }
+  }
+
   private fun queryDisplayName(uri: Uri): String? {
     var cursor: Cursor? = null
     return try {

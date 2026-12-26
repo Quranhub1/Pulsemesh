@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import kotlinx.coroutines.delay
 import androidx.compose.ui.unit.dp
 import java.util.Locale
+import java.io.File
 import kotlin.math.absoluteValue
 import kotlin.math.cos
 import kotlin.math.sin
@@ -156,7 +157,6 @@ private enum class PulsemeshPage(val title: String, val subtitle: String, val sy
     TRUSTED("Trusted devices", "Manage verified peer identities", "✓"),
     SHARING("File sharing", "Select, receive and securely send files", "⇧"),
     PORTAL("Browser portal", "Share files on your local network", "⌘"),
-    RELAY("Relay network", "Store, forward and inspect mesh traffic", "◈"),
     MESSAGES("Mesh messages", "Broadcast encrypted messages", "✉"),
     SETTINGS("Settings & identity", "Device identity and application status", "⚙")
 }
@@ -168,7 +168,7 @@ fun PulsemeshNavigation(
     onStartShakePairing: () -> Unit, shakePairingArmed: Boolean, shakePairingStatus: String,
     wifiStatus: String, wifiGroupOwnerAddress: String,
     isWifiGroupOwner: Boolean, callStatus: String, callActive: Boolean, speakerphone: Boolean, callVolumePercent: Int, onToggleSpeakerphone: () -> Unit, onCallVolumeChange: (Int) -> Unit, callQualityStatus: String, incomingCall: com.wavelink.voice.IncomingCall?, callHistory: List<CallHistoryEntry>, onEndCall: () -> Unit,
-    transferStatus: String, transferItems: List<TransferSession.FileProgress>, receivedCount: Int, receiverActive: Boolean,
+    transferStatus: String, transferItems: List<TransferSession.FileProgress>, onCancelTransfer: (String) -> Unit, onRetryTransfer: (String) -> Unit, receivedCount: Int, receiverActive: Boolean,
     wifiPeers: List<android.net.wifi.p2p.WifiP2pDevice>, selectedCallPeerAddress: String, selectedCallPeerName: String,
     callPeers: List<DiscoveredCallPeer>, selectedCallPeerFingerprint: String, onSelectDiscoveredCallPeer: (String) -> Unit,
     discoveredPeers: List<PulsemeshPeerUiItem>,
@@ -176,7 +176,7 @@ fun PulsemeshNavigation(
     trustedLabelInput: String, trustedFingerprintInput: String, relayRunning: Boolean,
     relayStatus: String, relayCacheMb: Double, relayMetrics: String, relayPeers: List<RelayPeer>,
     relayPeerInput: String, portalRunning: Boolean, portalAddress: String, wifiPairingQr: String, onHostWifiDirect: () -> Unit, onScanPortal: () -> Unit,
-    messageKeyInput: String, messageInput: String,
+    messageKeyInput: String, messageInput: String, receivedMessages: List<ReceivedMessage>,
     onDiscover: () -> Unit, onDiscoverWifi: () -> Unit,
     onConnectWifi: (android.net.wifi.p2p.WifiP2pDevice) -> Unit,
     onDeviceNameChange: (String) -> Unit, onSaveDeviceName: () -> Unit,
@@ -188,7 +188,7 @@ fun PulsemeshNavigation(
     onToggleRelay: () -> Unit, onRelayPeerChange: (String) -> Unit, onAddRelayPeer: () -> Unit,
     onRemoveRelayPeer: (RelayPeer) -> Unit, onMessageKeyChange: (String) -> Unit,
     onCopyMessageKey: () -> Unit, onCopyIdentityFingerprint: () -> Unit,
-    onMessageChange: (String) -> Unit, onBroadcast: () -> Unit, onSelectCallPeer: (android.net.wifi.p2p.WifiP2pDevice) -> Unit, onCall: () -> Unit,
+    onMessageChange: (String) -> Unit, onBroadcast: () -> Unit, localSharedFiles: List<File>, onRefreshLocalFiles: () -> Unit, onOpenLocalFile: (File) -> Unit, onDeleteLocalFile: (File) -> Unit, themeMode: String, onThemeModeChange: (String) -> Unit, onSelectCallPeer: (android.net.wifi.p2p.WifiP2pDevice) -> Unit, onCall: () -> Unit,
     onAcceptCall: (com.wavelink.voice.IncomingCall) -> Unit,
     onDeclineCall: (com.wavelink.voice.IncomingCall) -> Unit
 ) {
@@ -249,9 +249,10 @@ fun PulsemeshNavigation(
                     }
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(if (page == "home") "PULSEMESH" else PulsemeshPage.valueOf(page.uppercase()).title,
+                        val currentPage = PulsemeshPage.values().firstOrNull { it.name.equals(page, ignoreCase = true) }
+                    Text(if (page == "home") "PULSEMESH" else currentPage?.title ?: "PULSEMESH",
                             style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text(if (page == "home") "Connect. Share. Stay in sync." else PulsemeshPage.valueOf(page.uppercase()).subtitle,
+                    Text(if (page == "home") "Connect. Share. Stay in sync." else currentPage?.subtitle ?: "Connect. Share. Stay in sync.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -278,7 +279,10 @@ fun PulsemeshNavigation(
                         entries.chunked(2).forEach { pair ->
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 pair.forEach { item ->
-                                    Card(Modifier.weight(1f).clickable { page = item.name.lowercase() },
+                                    Card(Modifier.weight(1f).clickable {
+                                        page = item.name.lowercase()
+                                        if (item == PulsemeshPage.MESSAGES && !relayRunning) onToggleRelay()
+                                    },
                                         colors = CardDefaults.cardColors(containerColor = Color(0xFF122743))) {
                                         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                             Text(item.symbol, color = Color(0xFF65E7D2), style = MaterialTheme.typography.headlineMedium)
@@ -322,13 +326,6 @@ fun PulsemeshNavigation(
                                     scanning = scanning,
                                     modifier = Modifier.fillMaxWidth().height(300.dp)
                                 )
-                                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF122743))) {
-                                    Column(Modifier.fillMaxWidth().padding(14.dp)) {
-                                        Text("Relay storage", color = Color(0xFF65E7D2))
-                                        Text("%.1f MB / 250 MB".format(Locale.ROOT, relayCacheMb),
-                                            style = MaterialTheme.typography.titleLarge)
-                                    }
-                                }
                                 discoveredPeers.forEach { peer ->
                                     Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF122743))) {
                                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -563,6 +560,24 @@ fun PulsemeshNavigation(
                                 Button(onForgetSelected, enabled = selectedFingerprint.isNotBlank()) { Text("Forget selected device") }
                             }
                             "sharing" -> {
+                                Text("MY FILES", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text("Files are encrypted at rest in the Pulsemesh private share folder. Open decrypts a temporary copy for the selected Android app.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Button(onPickFiles, Modifier.fillMaxWidth()) { Text("Import files into Pulsemesh") }
+                                OutlinedButton(onRefreshLocalFiles, Modifier.fillMaxWidth()) { Text("Refresh local files") }
+                                if (localSharedFiles.isEmpty()) Text("No files stored in Pulsemesh yet.")
+                                localSharedFiles.forEach { file ->
+                                    Card(Modifier.fillMaxWidth()) {
+                                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text(file.name, fontWeight = FontWeight.SemiBold)
+                                                Text(android.text.format.Formatter.formatShortFileSize(context, file.length()), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                            TextButton(onClick = { onOpenLocalFile(file) }) { Text("Open") }
+                                            TextButton(onClick = { onDeleteLocalFile(file) }) { Text("Delete") }
+                                        }
+                                    }
+                                }
+                                Divider()
                                 Text(transferStatus)
                                 Text("Choose a trusted recipient", style = MaterialTheme.typography.titleMedium)
                                 if (trustedPeers.isEmpty()) {
@@ -638,6 +653,11 @@ fun PulsemeshNavigation(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                             if (item.error != null) Text(item.error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                                            if (item.status in setOf("Queued", "Connecting", "Transferring")) {
+                                                TextButton(onClick = { onCancelTransfer(item.id) }) { Text("Cancel transfer") }
+                                            } else if (item.status in setOf("Cancelled", "Failed")) {
+                                                TextButton(onClick = { onRetryTransfer(item.id) }) { Text("Resume / retry") }
+                                            }
                                         }
                                     }
                                 }
@@ -705,23 +725,8 @@ fun PulsemeshNavigation(
                                 Button(onScanPortal, Modifier.fillMaxWidth()) { Text("Scan portal QR code") }
                                 Text("The QR code contains a private, time-limited portal access link. Share it only with trusted devices on the same local network.")
                             }
-                            "relay" -> {
-                                Text(relayStatus)
-                                Button(onToggleRelay, Modifier.fillMaxWidth()) { Text(if (relayRunning) "Stop relay node" else "Start relay node") }
-                                Text("Relay cache: " + "%.1f MB".format(Locale.ROOT, relayCacheMb))
-                                Text(relayMetrics)
-                                OutlinedTextField(relayPeerInput, onRelayPeerChange, label = { Text("Relay host:port") },
-                                    modifier = Modifier.fillMaxWidth(), singleLine = true)
-                                Button(onAddRelayPeer) { Text("Add relay peer") }
-                                relayPeers.forEach { peer ->
-                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                        Text(peer.host + ":" + peer.port, modifier = Modifier.weight(1f))
-                                        TextButton({ onRemoveRelayPeer(peer) }) { Text("Remove") }
-                                    }
-                                }
-                            }
                             "messages" -> {
-                                Text("Messages require an active relay and a matching 32-byte shared key.")
+                                Text("Encrypted messages use background mesh routing. A matching 32-byte shared key is required on participating devices.")
                                 OutlinedTextField(messageKeyInput, onMessageKeyChange, label = { Text("Shared message key (base64)") },
                                     modifier = Modifier.fillMaxWidth(), singleLine = true)
                                 Text("A key is generated automatically and stored protected by Android Keystore. Copy the same key to every device that should read these messages.")
@@ -733,8 +738,38 @@ fun PulsemeshNavigation(
                                 Button(onBroadcast, Modifier.fillMaxWidth(), enabled = relayRunning && messageInput.isNotBlank()) {
                                     Text("Broadcast encrypted message")
                                 }
+                                Divider()
+                                Text("MESSAGE HISTORY • ${receivedMessages.size}", style = MaterialTheme.typography.titleMedium)
+                                if (receivedMessages.isEmpty()) {
+                                    Text("No received messages saved on this device yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                } else {
+                                    receivedMessages.take(100).forEach { message ->
+                                        Card(Modifier.fillMaxWidth()) {
+                                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                Text(message.text, style = MaterialTheme.typography.bodyLarge)
+                                                Text(
+                                                    "From peer %08X • %s".format(
+                                                        Locale.US,
+                                                        message.senderShortId,
+                                                        java.text.DateFormat.getDateTimeInstance().format(java.util.Date(message.receivedAtMs))
+                                                    ),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                             "settings" -> {
+                                Text("Appearance", style = MaterialTheme.typography.titleMedium)
+                                Text("Choose how Pulsemesh follows your device theme.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf("system" to "System", "light" to "Light", "dark" to "Dark").forEach { (mode, label) ->
+                                        if (themeMode == mode) Button(onClick = { onThemeModeChange(mode) }, modifier = Modifier.weight(1f)) { Text(label) }
+                                        else OutlinedButton(onClick = { onThemeModeChange(mode) }, modifier = Modifier.weight(1f)) { Text(label) }
+                                    }
+                                }
                                 Text("Device name", style = MaterialTheme.typography.titleMedium)
                                 OutlinedTextField(value = deviceName, onValueChange = onDeviceNameChange, label = { Text("Name visible to nearby devices") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                                 Button(onSaveDeviceName, Modifier.fillMaxWidth(), enabled = deviceName.isNotBlank()) { Text("Save device name") }
@@ -750,7 +785,7 @@ fun PulsemeshNavigation(
                                 Text(status)
                                 Text("Network status: " + wifiStatus)
                                 Text("Transfer status: " + transferStatus)
-                                Text("Relay status: " + relayStatus)
+                                Text("Mesh routing: " + if (relayRunning) "Active" else "Standby")
                             }
                         }
                     }

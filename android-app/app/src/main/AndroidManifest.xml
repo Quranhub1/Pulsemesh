@@ -25,6 +25,7 @@
   <activity android:name=".QrScannerActivity" android:exported="false" />
   <activity android:name=".PortalBrowserActivity" android:exported="false" />
   <activity android:name=".MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter></activity>
+  <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.fileprovider" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/pulsemesh_file_paths" /></provider>
   <service android:name=".RelayService" android:exported="false" android:foregroundServiceType="dataSync" />
   <service android:name=".CallService" android:exported="false" android:foregroundServiceType="microphone" />
   <service android:name=".TransferService" android:exported="false" android:foregroundServiceType="dataSync" />

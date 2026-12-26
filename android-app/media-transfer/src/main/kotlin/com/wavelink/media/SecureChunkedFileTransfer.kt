@@ -27,6 +27,8 @@ import java.security.PublicKey
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.ThreadFactory
+import java.util.concurrent.CancellationException
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
@@ -58,6 +60,8 @@ class SecureChunkedFileTransfer(
     private val transferBudget: TransferBudget? = null
 ) : Closeable {
     private val receiverSockets = ConcurrentHashMap<Int, ServerSocket>()
+    private val activeSendSockets = ConcurrentHashMap.newKeySet<Socket>()
+    private val sendCancelled = AtomicBoolean(false)
     private val workerCounter = AtomicInteger()
     private val activeTransfers = ConcurrentHashMap.newKeySet<String>()
     private val receiverQuota = ByteArrayQuota(maxConcurrentReceiverBytes)
@@ -107,6 +111,12 @@ class SecureChunkedFileTransfer(
      * Transient failures (including a receiver requesting a restart after discarding a corrupt
      * partial) are retried up to [maxAttempts]. Authentication failures are not retried.
      */
+    /** Interrupts the active authenticated send by closing its blocking socket. */
+    fun cancelActiveSend() {
+        sendCancelled.set(true)
+        activeSendSockets.toList().forEach { socket -> runCatching { socket.close() } }
+    }
+
     fun sendFileAuthenticated(
         host: String,
         port: Int,
@@ -135,8 +145,11 @@ class SecureChunkedFileTransfer(
             var attempt = 0
             while (true) {
                 attempt++
+                if (sendCancelled.get()) throw CancellationException("Transfer cancelled")
+                val socket = Socket()
+                activeSendSockets.add(socket)
                 try {
-                    Socket().use { socket ->
+                    socket.use {
                         socket.connect(InetSocketAddress(host, port), socketTimeoutMs)
                         socket.soTimeout = socketTimeoutMs
                         socket.sendBufferSize = SOCKET_BUFFER_SIZE_BYTES
@@ -164,13 +177,18 @@ class SecureChunkedFileTransfer(
                     }
                     return
                 } catch (error: RestartTransferException) {
+                    if (sendCancelled.get()) throw CancellationException("Transfer cancelled")
                     if (attempt >= maxAttempts || System.currentTimeMillis() >= deadlineMs) throw error
                 } catch (error: IOException) {
+                    if (sendCancelled.get()) throw CancellationException("Transfer cancelled")
                     if (attempt >= maxAttempts || System.currentTimeMillis() >= deadlineMs) throw error
                 } catch (error: SecurityException) {
                     // Authentication/authorization failures are deterministic; do not retry.
                     throw error
+                } finally {
+                    activeSendSockets.remove(socket)
                 }
+                if (sendCancelled.get()) throw CancellationException("Transfer cancelled")
                 Thread.sleep(250L * attempt)
             }
         } finally {

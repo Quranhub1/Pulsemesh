@@ -16,6 +16,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -63,6 +65,18 @@ object TransferSession {
     private var appContext: Context? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sendJobs = ConcurrentHashMap<String, Job>()
+    private val activeSendTransfers = ConcurrentHashMap<String, SecureChunkedFileTransfer>()
+    private data class PendingSend(
+        val context: Context,
+        val file: File,
+        val host: String,
+        val fingerprint: String,
+        val cipher: SharedFileCipher,
+        val deleteAfterSend: Boolean
+    )
+    // Retain retry metadata while the app process is alive. The receiver's authenticated
+    // .part file supplies the actual resume offset on the next connection.
+    private val pendingSends = ConcurrentHashMap<String, PendingSend>()
     private val sendSlots = Semaphore(4)
     private val transferBudget = TransferBudget(
         maxConcurrentTransfers = 4,
@@ -177,6 +191,9 @@ object TransferSession {
                 totalBytes = file.length()
             )
         }
+        entries.zip(validFiles).forEach { (entry, file) ->
+            pendingSends[entry.id] = PendingSend(app, file, host, fingerprint, cipher, deleteAfterSend)
+        }
         _state.update { current ->
             current.copy(
                 active = true,
@@ -207,8 +224,12 @@ object TransferSession {
                         val advertisedPort = peerPort.takeIf {
                             peerAddress == host && peerFingerprint.equals(fingerprint, ignoreCase = true)
                         } ?: PORT
-                        SecureChunkedFileTransfer(transferBudget = transferBudget).use { transfer ->
-                            transfer.sendFileAuthenticated(
+                        val transfer = SecureChunkedFileTransfer(transferBudget = transferBudget)
+                        activeSendTransfers[entry.id] = transfer
+                        try {
+                            currentCoroutineContext().ensureActive()
+                            transfer.use {
+                                transfer.sendFileAuthenticated(
                                 host = host,
                                 port = advertisedPort,
                                 file = file,
@@ -242,19 +263,25 @@ object TransferSession {
                                 bytes = file.length().coerceAtLeast(1L),
                                 durationMs = ((completedAt - transferStartedAt).coerceAtLeast(1L) / 1_000_000L).coerceAtLeast(1L)
                             )
-                            AdaptiveTransportRuntime.choose(TransferIntent.FILE)
+                                AdaptiveTransportRuntime.choose(TransferIntent.FILE)
+                            }
+                        } finally {
+                            activeSendTransfers.remove(entry.id, transfer)
                         }
                         updateFile(entry.id) {
                             it.copy(sentBytes = it.totalBytes, status = "Completed", bytesPerSecond = 0L)
                         }
                     }
                 } catch (error: Exception) {
-                    AdaptiveTransportRuntime.recordFailure(MeshTransport.LOCAL_WIFI)
-                    AdaptiveTransportRuntime.choose(TransferIntent.FILE)
+                    val cancelled = error is kotlinx.coroutines.CancellationException
+                    if (!cancelled) {
+                        AdaptiveTransportRuntime.recordFailure(MeshTransport.LOCAL_WIFI)
+                        AdaptiveTransportRuntime.choose(TransferIntent.FILE)
+                    }
                     updateFile(entry.id) {
                         it.copy(
-                            status = "Failed",
-                            error = error.message ?: error.javaClass.simpleName,
+                            status = if (cancelled) "Cancelled" else "Failed",
+                            error = if (cancelled) null else error.message ?: error.javaClass.simpleName,
                             bytesPerSecond = 0L
                         )
                     }
@@ -303,6 +330,45 @@ object TransferSession {
         fingerprint: String,
         cipher: SharedFileCipher
     ) = sendFiles(context, listOf(file), host, fingerprint, cipher)
+
+    /**
+     * Retry a failed/cancelled send. The receiver negotiates its authenticated partial-file
+     * offset, so this reconnect resumes the existing .part file rather than restarting bytes.
+     * A new progress row is created to preserve the original attempt in transfer history.
+     */
+    fun retryTransfer(id: String) {
+        val pending = pendingSends[id] ?: run {
+            _state.update { it.copy(status = "Cannot resume: original file or transfer details are unavailable") }
+            return
+        }
+        if (!pending.file.isFile || !pending.file.canRead()) {
+            updateFile(id) { it.copy(status = "Failed", error = "Original file is no longer available") }
+            return
+        }
+        if (sendJobs[id]?.isActive == true) return
+        sendFiles(
+            context = pending.context,
+            files = listOf(pending.file),
+            host = pending.host,
+            fingerprint = pending.fingerprint,
+            cipher = pending.cipher,
+            deleteAfterSend = pending.deleteAfterSend
+        )
+    }
+
+    /** Cancel one queued or active outgoing transfer without stopping other files. */
+    fun cancelTransfer(id: String) {
+        val job = sendJobs[id]
+        if (job == null) {
+            updateFile(id) { item ->
+                if (item.status == "Queued") item.copy(status = "Cancelled", error = null)
+                else item
+            }
+            return
+        }
+        activeSendTransfers[id]?.cancelActiveSend()
+        job.cancel(kotlinx.coroutines.CancellationException("Cancelled by user"))
+    }
 
     private fun updateFile(id: String, transform: (FileProgress) -> FileProgress) {
         _state.update { current ->

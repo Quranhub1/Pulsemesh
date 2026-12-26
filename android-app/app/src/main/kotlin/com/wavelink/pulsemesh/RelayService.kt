@@ -52,6 +52,8 @@ class RelayService : Service() {
     private var cacheStore: RelayCacheStore? = null
     @Volatile
     private var seenStore: SeenMessageStore? = null
+    @Volatile
+    private var historyStore: MessageHistoryStore? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -95,6 +97,12 @@ class RelayService : Service() {
                 bindAddress = null
             )
             seenStore = SeenMessageStore(File(filesDir, "relay-seen-messages.txt"))
+            historyStore = MessageHistoryStore(
+                File(filesDir, "message-history.enc"),
+                AndroidKeystoreAtRestCodec("pulsemesh_message_history_atrest_v1")
+            )
+            RelayRuntime.receivedMessages.clear()
+            RelayRuntime.receivedMessages.addAll(historyStore?.load().orEmpty())
             val messenger = if (key != null && identity != null) {
                 RelayMessenger(
                         localShortId = computeLocalPeerShortId(this),
@@ -104,9 +112,12 @@ class RelayService : Service() {
                         sendEnvelope = { envelope -> node.send(envelope) },
                         onMessage = { message, _ ->
                             seenStore?.mark(message.id)
-                            RelayRuntime.receivedMessages.add(0, ReceivedMessage(message.text, message.senderShortId, System.currentTimeMillis()))
-                            if (RelayRuntime.receivedMessages.size > 100) {
+                            RelayRuntime.receivedMessages.add(0, ReceivedMessage(message.text, message.senderShortId, message.createdAtMs))
+                            if (RelayRuntime.receivedMessages.size > 500) {
                                 RelayRuntime.receivedMessages.removeAt(RelayRuntime.receivedMessages.lastIndex)
+                            }
+                            runCatching {
+                                historyStore?.save(RelayRuntime.receivedMessages.toList())
                             }
                         }
                     )
@@ -172,9 +183,9 @@ class RelayService : Service() {
         RelayRuntime.running = false
         RelayRuntime.cacheMb = 0.0
         RelayRuntime.metricsSnapshot = RelayMetricsSnapshot()
-        RelayRuntime.receivedMessages.clear()
         RelayRuntime.status = "Relay service stopped"
         seenStore = null
+        historyStore = null
         stopForeground(Service.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -243,9 +254,9 @@ class RelayService : Service() {
         RelayRuntime.running = false
         RelayRuntime.cacheMb = 0.0
         RelayRuntime.metricsSnapshot = RelayMetricsSnapshot()
-        RelayRuntime.receivedMessages.clear()
         RelayRuntime.status = "Relay service stopped"
         seenStore = null
+        historyStore = null
         super.onDestroy()
     }
 }
