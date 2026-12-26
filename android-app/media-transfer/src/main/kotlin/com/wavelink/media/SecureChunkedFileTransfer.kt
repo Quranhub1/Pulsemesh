@@ -145,7 +145,7 @@ class SecureChunkedFileTransfer(
             var attempt = 0
             while (true) {
                 attempt++
-                check(!sendCancelled.get()) { "Transfer cancelled" }
+                if (sendCancelled.get()) throw CancellationException("Transfer cancelled")
                 val socket = Socket()
                 activeSendSockets.add(socket)
                 try {
