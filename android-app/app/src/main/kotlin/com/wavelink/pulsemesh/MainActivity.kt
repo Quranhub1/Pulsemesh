@@ -1412,6 +1412,7 @@ class MainActivity : ComponentActivity() {
         runOnUiThread {
           lifecycleScope.launch {
             val published = withContext(Dispatchers.IO) { publishReceivedFile(encryptedFile) }
+            refreshLocalSharedFiles()
             wifiStatus = published.fold(
               onSuccess = { "Received and saved to Internal storage/Pulsemesh/${it.name}" },
               onFailure = { "Received securely, but could not publish playable file: ${it.message ?: "storage error"}" }
