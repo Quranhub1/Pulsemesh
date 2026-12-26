@@ -1,7 +1,8 @@
 package com.wavelink.voice
 
 import com.wavelink.security.EphemeralSecureSession
-import android.util.Log
+import java.util.logging.Level
+import java.util.logging.Logger
 import java.io.Closeable
 import java.net.ServerSocket
 import java.net.SocketTimeoutException
@@ -307,11 +308,11 @@ class CallManager(
             createdAtMs = System.currentTimeMillis()
         )
         if (!sendSafely(call.channel, accept)) {
-            Log.e(TAG, "ACCEPT transmission failed for call ${call.callId}")
+            LOGGER.severe("ACCEPT transmission failed for call ${call.callId}")
             endIt(activeCall, "accept signal could not be delivered")
             return false
         }
-        Log.i(TAG, "ACCEPT transmitted for call ${call.callId}; initializing voice media")
+        LOGGER.info("ACCEPT transmitted for call ${call.callId}; initializing voice media")
         onState(CallState.Connected(call.callId, call.senderShortId, call.senderIp))
 
         val handle = try {
@@ -325,7 +326,7 @@ class CallManager(
                 ::onVoiceError
             )
         } catch (error: Exception) {
-            Log.e(TAG, "Voice media initialization threw for call ${call.callId}", error)
+            LOGGER.log(Level.SEVERE, "Voice media initialization threw for call ${call.callId}", error)
             onVoiceError(error)
             null
         }
@@ -349,7 +350,7 @@ class CallManager(
                 val signal = try {
                     call.channel.receive()
                 } catch (error: Exception) {
-                    Log.w(TAG, "Signaling receive failed for call ${call.callId}: ${error.message}", error)
+                    LOGGER.log(Level.WARNING, "Signaling receive failed for call ${call.callId}: ${error.message}", error)
                     break
                 }
                 if (signal == null || signal.type == CallSignalType.BYE || signal.callId != call.callId) break
@@ -379,7 +380,7 @@ class CallManager(
                 )
             )
         }.onFailure { error ->
-            Log.w(TAG, "Could not send BYE for call ${call.callId}: ${error.message}", error)
+            LOGGER.log(Level.WARNING, "Could not send BYE for call ${call.callId}: ${error.message}", error)
         }
     }
 
@@ -507,7 +508,7 @@ class CallManager(
     }
 
     private fun onVoiceError(error: Exception) {
-        Log.e(TAG, "Voice engine failed: ${error.message ?: error.javaClass.simpleName}", error)
+        LOGGER.log(Level.SEVERE, "Voice engine failed: ${error.message ?: error.javaClass.simpleName}", error)
         active.get()?.let {
             sendBye(it)
             endIt(it, "voice error: ${error.message ?: error.javaClass.simpleName}")
@@ -532,7 +533,7 @@ class CallManager(
     }
 
     companion object {
-        private const val TAG = "PulsemeshCallManager"
+        private val LOGGER: Logger = Logger.getLogger("PulsemeshCallManager")
         private const val INCOMING_INVITE_TIMEOUT_MS = 5_000
     }
 }
