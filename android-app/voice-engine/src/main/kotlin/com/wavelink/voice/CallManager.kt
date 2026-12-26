@@ -298,56 +298,55 @@ class CallManager(
             return false
         }
 
-        val accept = CallSignal(
-            type = CallSignalType.ACCEPT,
-            callId = call.callId,
-            senderShortId = localShortId,
-            recipientShortId = call.senderShortId,
-            senderIp = "",
-            senderUdpPort = udpPort,
-            codecId = call.codecId,
-            sampleRateHz = call.sampleRateHz,
-            createdAtMs = System.currentTimeMillis()
-        )
-        if (!sendSafely(call.channel, accept)) {
-            LOGGER.severe("ACCEPT transmission failed for call ${call.callId}")
-            endIt(activeCall, "accept signal could not be delivered")
-            return false
-        }
-        LOGGER.info("ACCEPT transmitted for call ${call.callId}; initializing voice media")
-        onState(CallState.Connected(call.callId, call.senderShortId, call.senderIp))
-
-        val handle = try {
-            createVoiceCall(
-                call.senderIp,
-                call.senderShortId,
-                call.channel.session(),
-                udpPort,
-                call.codecId,
-                call.sampleRateHz,
-                ::onVoiceError
+        // All socket writes and audio initialization run off the caller (normally UI) thread.
+        Thread({
+            val accept = CallSignal(
+                type = CallSignalType.ACCEPT,
+                callId = call.callId,
+                senderShortId = localShortId,
+                recipientShortId = call.senderShortId,
+                senderIp = "",
+                senderUdpPort = udpPort,
+                codecId = call.codecId,
+                sampleRateHz = call.sampleRateHz,
+                createdAtMs = System.currentTimeMillis()
             )
-        } catch (error: Exception) {
-            LOGGER.log(Level.SEVERE, "Voice media initialization threw for call ${call.callId}", error)
-            onVoiceError(error)
-            null
-        }
-        if (handle == null) {
-            // onVoiceError normally sends BYE and ends the call. Keep this fallback for factories
-            // that return null without reporting a concrete exception.
-            if (active.get() === activeCall) {
-                sendBye(activeCall)
-                endIt(activeCall, "voice media initialization failed")
+            if (!sendSafely(call.channel, accept)) {
+                LOGGER.severe("ACCEPT transmission failed for call ${call.callId}")
+                endIt(activeCall, "accept signal could not be delivered")
+                return@Thread
             }
-            return false
-        }
-        if (active.get() !== activeCall) {
-            runCatching { handle.stop() }
-            return false
-        }
-        activeCall.handle = handle
+            LOGGER.info("ACCEPT transmitted for call ${call.callId}; initializing voice media")
+            onState(CallState.Connected(call.callId, call.senderShortId, call.senderIp))
 
-        Thread {
+            val handle = try {
+                createVoiceCall(
+                    call.senderIp,
+                    call.senderShortId,
+                    call.channel.session(),
+                    call.senderUdpPort,
+                    call.codecId,
+                    call.sampleRateHz,
+                    ::onVoiceError
+                )
+            } catch (error: Exception) {
+                LOGGER.log(Level.SEVERE, "Voice media initialization threw for call ${call.callId}", error)
+                onVoiceError(error)
+                null
+            }
+            if (handle == null) {
+                if (active.get() === activeCall) {
+                    sendBye(activeCall)
+                    endIt(activeCall, "voice media initialization failed")
+                }
+                return@Thread
+            }
+            if (active.get() !== activeCall) {
+                runCatching { handle.stop() }
+                return@Thread
+            }
+            activeCall.handle = handle
+
             while (running.get() && active.get() === activeCall) {
                 val signal = try {
                     call.channel.receive()
@@ -358,9 +357,8 @@ class CallManager(
                 if (signal == null || signal.type == CallSignalType.BYE || signal.callId != call.callId) break
             }
             endIt(activeCall, "call ended")
-        }.apply {
+        }, "pulsemesh-call-accept").apply {
             isDaemon = true
-            name = "pulsemesh-call-incoming"
             start()
         }
         return true
@@ -389,24 +387,31 @@ class CallManager(
     fun declineIncoming(call: IncomingCall, reason: String = "declined") {
         val wasPending = pendingIncoming.compareAndSet(call, null)
         if (wasPending) pendingIncomingExpiry.getAndSet(null)?.cancel(false)
-        try {
-            call.channel.send(
-                CallSignal(
-                    type = CallSignalType.DECLINE,
-                    callId = call.callId,
-                    senderShortId = localShortId,
-                    recipientShortId = call.senderShortId,
-                    senderIp = "",
-                    senderUdpPort = 0,
-                    codecId = 0,
-                    sampleRateHz = 0,
-                    createdAtMs = System.currentTimeMillis()
+        // Decline can be triggered directly by a UI action; never write to TCP on that thread.
+        Thread({
+            try {
+                call.channel.send(
+                    CallSignal(
+                        type = CallSignalType.DECLINE,
+                        callId = call.callId,
+                        senderShortId = localShortId,
+                        recipientShortId = call.senderShortId,
+                        senderIp = "",
+                        senderUdpPort = 0,
+                        codecId = 0,
+                        sampleRateHz = 0,
+                        createdAtMs = System.currentTimeMillis()
+                    )
                 )
-            )
-        } catch (_: Exception) {
-            // The peer may already be gone.
+            } catch (error: Exception) {
+                LOGGER.log(Level.FINE, "Decline signal could not be delivered for ${call.callId}", error)
+            } finally {
+                runCatching { call.channel.close() }
+            }
+        }, "pulsemesh-call-decline").apply {
+            isDaemon = true
+            start()
         }
-        runCatching { call.channel.close() }
         if (wasPending) onState(CallState.Ended(call.callId, reason))
     }
 
@@ -541,6 +546,7 @@ class CallManager(
         channel.send(signal)
         true
     } catch (error: Exception) {
+        LOGGER.log(Level.SEVERE, "Failed to send ${signal.type} signaling message for call ${signal.callId}: ${error.message}", error)
         onError(error)
         false
     }
