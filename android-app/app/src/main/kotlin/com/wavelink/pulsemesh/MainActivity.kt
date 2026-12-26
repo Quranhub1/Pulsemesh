@@ -65,7 +65,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.size
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
-import android.webkit.MimeTypeMap
 import androidx.lifecycle.lifecycleScope
 import com.wavelink.discovery.BlePeerAdvertiser
 import com.wavelink.discovery.BlePeerScanner
@@ -1951,7 +1950,10 @@ class MainActivity : ComponentActivity() {
       } else {
         "Added ${result.first.size} file(s); ${result.second.size} could not be copied"
       }
-      if (!sendAfterImport) refreshAdvertisement()
+      if (!sendAfterImport) {
+        refreshLocalSharedFiles()
+        refreshAdvertisement()
+      }
       if (sendAfterImport && result.first.isNotEmpty()) {
         sendSharedFiles(result.first, deleteAfterSend = true)
       }
@@ -1983,9 +1985,11 @@ class MainActivity : ComponentActivity() {
         val openDirectory = File(cacheDir, "pulsemesh-open").apply { mkdirs() }
         val safeName = file.name.replace(Regex("[^A-Za-z0-9._ -]"), "_")
         val plain = File(openDirectory, safeName)
-        file.inputStream().use { input ->
-          plain.outputStream().use { output ->
-            sharedFileCipher.decrypt(input, output, file.name.toByteArray())
+        withContext(Dispatchers.IO) {
+          file.inputStream().use { input ->
+            plain.outputStream().use { output ->
+              sharedFileCipher.decrypt(input, output, file.name.toByteArray())
+            }
           }
         }
         val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", plain)
