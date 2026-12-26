@@ -350,6 +350,7 @@ class MainActivity : ComponentActivity() {
           onScanPortal = { scanPortalQr() },
           messageKeyInput = messageKeyInput,
           messageInput = messageInput,
+          receivedMessages = RelayRuntime.receivedMessages.toList(),
           onDiscover = { requestScanPermissions() },
           onDiscoverWifi = { requestWifiDirectPermissions() },
           onConnectWifi = { device ->
