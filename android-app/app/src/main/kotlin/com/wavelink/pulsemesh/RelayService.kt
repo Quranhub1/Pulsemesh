@@ -113,7 +113,7 @@ class RelayService : Service() {
                         onMessage = { message, _ ->
                             seenStore?.mark(message.id)
                             RelayRuntime.receivedMessages.add(0, ReceivedMessage(message.text, message.senderShortId, System.currentTimeMillis()))
-                            if (RelayRuntime.receivedMessages.size > MessageHistoryStore.MAX_MESSAGES_FOR_UI) {
+                            if (RelayRuntime.receivedMessages.size > 500) {
                                 RelayRuntime.receivedMessages.removeAt(RelayRuntime.receivedMessages.lastIndex)
                             }
                             runCatching {
