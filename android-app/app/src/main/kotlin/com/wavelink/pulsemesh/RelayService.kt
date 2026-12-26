@@ -112,7 +112,7 @@ class RelayService : Service() {
                         sendEnvelope = { envelope -> node.send(envelope) },
                         onMessage = { message, _ ->
                             seenStore?.mark(message.id)
-                            RelayRuntime.receivedMessages.add(0, ReceivedMessage(message.text, message.senderShortId, System.currentTimeMillis()))
+                            RelayRuntime.receivedMessages.add(0, ReceivedMessage(message.text, message.senderShortId, message.createdAtMs))
                             if (RelayRuntime.receivedMessages.size > 500) {
                                 RelayRuntime.receivedMessages.removeAt(RelayRuntime.receivedMessages.lastIndex)
                             }
