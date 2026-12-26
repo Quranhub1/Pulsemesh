@@ -266,7 +266,9 @@ class CallManager(
     }
 
     fun acceptIncoming(call: IncomingCall, udpPort: Int): Boolean {
+        LOGGER.info("Accept requested for incoming call ${call.callId}; pending=${pendingIncoming.get()?.callId}, active=${active.get()?.callId}")
         if (!pendingIncoming.compareAndSet(call, null)) {
+            LOGGER.warning("Accept rejected for ${call.callId}: invitation is no longer pending")
             runCatching { call.channel.close() }
             onError(IllegalStateException(
                 "Incoming invitation expired or was replaced before it could be accepted"
@@ -421,9 +423,15 @@ class CallManager(
                 break
             }
             val clientIp = runCatching { client.inetAddress?.hostAddress.orEmpty() }.getOrDefault("")
-            val fingerprints = trustedFingerprintsForClient?.invoke(clientIp)
-                ?: setOfNotNull(trustedFingerprintForClient(clientIp))
+            LOGGER.info("Incoming signaling TCP connection from $clientIp")
+            val fingerprints = runCatching {
+                trustedFingerprintsForClient?.invoke(clientIp)
+                    ?: setOfNotNull(trustedFingerprintForClient(clientIp))
+            }.onFailure { error ->
+                LOGGER.log(Level.SEVERE, "Trusted-peer lookup failed for $clientIp", error)
+            }.getOrDefault(emptySet())
             if (fingerprints.isEmpty()) {
+                LOGGER.warning("Rejected signaling connection from $clientIp: no trusted fingerprints")
                 runCatching { client.close() }
                 continue
             }
@@ -435,9 +443,14 @@ class CallManager(
                     fingerprints,
                     timeoutMs = 5_000
                 )
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                LOGGER.log(Level.WARNING, "Secure signaling handshake failed for $clientIp", error)
                 null
-            } ?: continue
+            } ?: run {
+                LOGGER.warning("Secure signaling handshake rejected or timed out for $clientIp")
+                continue
+            }
+            LOGGER.info("Authenticated signaling channel established for $clientIp")
 
             val signal = try {
                 channel.receive(INCOMING_INVITE_TIMEOUT_MS)
@@ -450,10 +463,13 @@ class CallManager(
                 continue
             }
             if (signal == null) {
+                LOGGER.warning("Authenticated peer $clientIp closed before sending an INVITE")
                 runCatching { channel.close() }
                 continue
             }
+            LOGGER.info("Received ${signal.type} signal ${signal.callId} from $clientIp (peer=${signal.senderShortId}, codec=${signal.codecId}, rate=${signal.sampleRateHz})")
             if (signal.type != CallSignalType.INVITE) {
+                LOGGER.warning("Closing $clientIp signaling channel: first signal was ${signal.type}, not INVITE")
                 runCatching { channel.close() }
                 continue
             }
@@ -495,9 +511,13 @@ class CallManager(
                 }, incomingInviteTimeoutMs.coerceAtLeast(1L), TimeUnit.MILLISECONDS)
                 pendingIncomingExpiry.set(expiry)
                 if (pendingIncoming.get() === incoming) {
+                    LOGGER.info("Incoming INVITE ${incoming.callId} is pending; notifying UI callback")
                     // UI/service callbacks must never be able to terminate the signaling
                     // accept loop. Keep the authenticated channel pending for the user.
-                    runCatching { onIncoming(incoming) }.onFailure { error ->
+                    runCatching { onIncoming(incoming) }.onSuccess {
+                        LOGGER.info("Incoming INVITE ${incoming.callId} delivered to UI callback")
+                    }.onFailure { error ->
+                        LOGGER.log(Level.SEVERE, "Incoming-call UI callback failed for ${incoming.callId}", error)
                         onError(if (error is Exception) error else RuntimeException(error))
                     }
                 } else {
@@ -526,6 +546,7 @@ class CallManager(
 
     private fun endIt(call: ActiveCall, reason: String) {
         if (active.compareAndSet(call, null)) {
+            LOGGER.info("Ending call ${call.callId} (${if (call.outgoing) "outgoing" else "incoming"}): $reason")
             runCatching { call.handle?.stop() }
             runCatching { call.channel.close() }
             onState(CallState.Ended(call.callId, reason))
