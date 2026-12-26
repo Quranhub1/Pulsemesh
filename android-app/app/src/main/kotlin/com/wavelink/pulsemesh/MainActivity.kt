@@ -52,6 +52,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -145,6 +147,7 @@ class MainActivity : ComponentActivity() {
   private var relayPeerInput by mutableStateOf("")
   private var messageKeyInput by mutableStateOf("")
   private var messageInput by mutableStateOf("")
+  private var themeMode by mutableStateOf("system")
   private var pendingVoiceAction: (() -> Unit)? = null
   private var pendingNotificationAction: (() -> Unit)? = null
 
@@ -200,6 +203,7 @@ class MainActivity : ComponentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    themeMode = getSharedPreferences("pulsemesh_settings", MODE_PRIVATE).getString("theme_mode", "system") ?: "system"
     messageKeyInput = runCatching { MeshMessageKeyStore(this).getOrCreateBase64() }
       .getOrElse { status = "Message key could not be loaded: ${it.message ?: it.javaClass.simpleName}"; "" }
     relayPeers.addAll(relayPeerStore.load())
@@ -245,8 +249,13 @@ class MainActivity : ComponentActivity() {
       val callHistory by CallSession.callHistory.collectAsState()
       val transferUi by TransferSession.state.collectAsState()
       val receiverActive by TransferSession.receiverActive.collectAsState()
+      val useDarkTheme = when (themeMode) {
+        "light" -> false
+        "dark" -> true
+        else -> isSystemInDarkTheme()
+      }
       MaterialTheme(
-        colorScheme = darkColorScheme(
+        colorScheme = if (useDarkTheme) darkColorScheme(
           primary = Color(0xFF27D7C0),
           onPrimary = Color(0xFF06201E),
           secondary = Color(0xFF5B9CFF),
@@ -256,6 +265,16 @@ class MainActivity : ComponentActivity() {
           surface = Color(0xFF101D35),
           onSurface = Color(0xFFF2F6FF),
           onSurfaceVariant = Color(0xFFB8C8DD)
+        ) else lightColorScheme(
+          primary = Color(0xFF087F73),
+          onPrimary = Color.White,
+          secondary = Color(0xFF245FA8),
+          onSecondary = Color.White,
+          tertiary = Color(0xFF9A5700),
+          background = Color(0xFFF4F7FB),
+          surface = Color.White,
+          onSurface = Color(0xFF142033),
+          onSurfaceVariant = Color(0xFF526176)
         )
       ) {
         PulsemeshNavigation(
@@ -365,6 +384,13 @@ class MainActivity : ComponentActivity() {
           onCopyIdentityFingerprint = { copyToClipboard("Pulsemesh device fingerprint", identityFingerprint) },
           onMessageChange = { messageInput = it },
           onBroadcast = { sendBroadcastMessage() },
+          themeMode = themeMode,
+          onThemeModeChange = { mode ->
+            if (mode in setOf("system", "light", "dark")) {
+              themeMode = mode
+              getSharedPreferences("pulsemesh_settings", MODE_PRIVATE).edit().putString("theme_mode", mode).apply()
+            }
+          },
           onSelectCallPeer = { device ->
             selectedCallPeerAddress = device.deviceAddress
             selectedCallPeerName = device.deviceName.ifBlank { device.deviceAddress }
