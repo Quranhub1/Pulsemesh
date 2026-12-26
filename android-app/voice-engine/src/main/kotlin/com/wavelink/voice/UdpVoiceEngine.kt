@@ -62,13 +62,14 @@ class UdpVoiceEngine(
         codec: AudioCodec = PcmCodec(),
         jitterPlayoutMs: Long = 60,
         jitterCapacity: Int = 32,
-        onMetrics: (JitterBufferStats) -> Unit = {}
+        onMetrics: (JitterBufferStats) -> Unit = {},
+        localUdpPort: Int = udpPort
     ) {
         startCallInternal(
             peerHost, peerShortId, udpPort, maxHops, onLocalHopExceeded, onError,
             secureSession = null, codec = codec,
             jitterPlayoutMs = jitterPlayoutMs, jitterCapacity = jitterCapacity,
-            onMetrics = onMetrics
+            onMetrics = onMetrics, localUdpPort = localUdpPort
         )
     }
 
@@ -86,13 +87,14 @@ class UdpVoiceEngine(
         codec: AudioCodec = PcmCodec(),
         jitterPlayoutMs: Long = 60,
         jitterCapacity: Int = 32,
-        onMetrics: (JitterBufferStats) -> Unit = {}
+        onMetrics: (JitterBufferStats) -> Unit = {},
+        localUdpPort: Int = udpPort
     ) {
         startCallInternal(
             peerHost, peerShortId, udpPort, maxHops, onLocalHopExceeded, onError,
             secureSession = secureSession, codec = codec,
             jitterPlayoutMs = jitterPlayoutMs, jitterCapacity = jitterCapacity,
-            onMetrics = onMetrics
+            onMetrics = onMetrics, localUdpPort = localUdpPort
         )
     }
 
@@ -108,14 +110,16 @@ class UdpVoiceEngine(
         codec: AudioCodec,
         jitterPlayoutMs: Long,
         jitterCapacity: Int,
-        onMetrics: (JitterBufferStats) -> Unit
+        onMetrics: (JitterBufferStats) -> Unit,
+        localUdpPort: Int
     ) {
         if (maxHops !in 1..MeshProtocol.MAX_LIVE_VOICE_HOPS) {
             onLocalHopExceeded()
             return
         }
         require(peerHost.isNotBlank()) { "Peer host must not be blank" }
-        require(udpPort in 1..65535) { "UDP port must be between 1 and 65535" }
+        require(udpPort in 1..65535) { "Remote UDP port must be between 1 and 65535" }
+        require(localUdpPort in 1..65535) { "Local UDP port must be between 1 and 65535" }
         require(sampleRateHz in MIN_SAMPLE_RATE_HZ..MAX_SAMPLE_RATE_HZ) {
             "Unsupported sample rate: $sampleRateHz"
         }
@@ -185,7 +189,7 @@ class UdpVoiceEngine(
 
             rxSocket = DatagramSocket(null).apply {
                 reuseAddress = false
-                bind(InetSocketAddress(udpPort))
+                bind(InetSocketAddress(localUdpPort))
             }
             receiveSocket = rxSocket
 
