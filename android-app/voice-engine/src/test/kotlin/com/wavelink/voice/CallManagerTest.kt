@@ -437,7 +437,7 @@ class CallManagerTest {
             assertTrue("Caller did not receive BYE after media initialization failed", callerEnded.await(5, TimeUnit.SECONDS))
             assertTrue(
                 "Caller did not receive a clean media-failure termination",
-                callerEndedReason.get() == "call ended" || callerEndedReason.get() == "call ended"
+                callerEndedReason.get() == "call ended"
             )
             assertEquals("simulated microphone initialization failure", calleeError.get()?.message)
         } finally {
