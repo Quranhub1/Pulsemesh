@@ -24,6 +24,8 @@ jobs:
           # repository. Install platform-tools only; cmdline-tools are
           # provisioned by this action.
           packages: platform-tools
+      - name: Compile Windows call test peer
+        run: javac -d "$RUNNER_TEMP/pulsemesh-call-peer" tools/windows-call-peer/PulsemeshCallPeer.java
       - name: Install Android SDK
         run: |
           sdkmanager "platforms;android-35" "build-tools;35.0.0" "build-tools;34.0.0"
