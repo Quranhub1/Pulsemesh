@@ -200,6 +200,8 @@ class MainActivity : ComponentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    messageKeyInput = runCatching { MeshMessageKeyStore(this).getOrCreateBase64() }
+      .getOrElse { status = "Message key could not be loaded: ${it.message ?: it.javaClass.simpleName}"; "" }
     relayPeers.addAll(relayPeerStore.load())
     deviceName = DeviceNameStore(this).get()
     runCatching {
@@ -354,7 +356,12 @@ class MainActivity : ComponentActivity() {
           onRelayPeerChange = { relayPeerInput = it },
           onAddRelayPeer = { addRelayPeer() },
           onRemoveRelayPeer = { removeRelayPeer(it) },
-          onMessageKeyChange = { messageKeyInput = it },
+          onMessageKeyChange = { value ->
+            messageKeyInput = value
+            if (value.isNotBlank()) MeshMessageKeyStore(this).saveBase64IfValid(value)
+          },
+          onCopyMessageKey = { copyToClipboard("Pulsemesh mesh-message key", messageKeyInput) },
+          onCopyIdentityFingerprint = { copyToClipboard("Pulsemesh device fingerprint", identityFingerprint) },
           onMessageChange = { messageInput = it },
           onBroadcast = { sendBroadcastMessage() },
           onSelectCallPeer = { device ->
@@ -1720,6 +1727,16 @@ class MainActivity : ComponentActivity() {
       status = it.message ?: "Could not start the local browser portal"
       portalRunning = false
     }
+  }
+
+  private fun copyToClipboard(label: String, value: String) {
+    if (value.isBlank()) {
+      status = "Nothing to copy"
+      return
+    }
+    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+    clipboard.setPrimaryClip(android.content.ClipData.newPlainText(label, value))
+    status = "$label copied to clipboard"
   }
 
   private fun toggleRelayNode() {
