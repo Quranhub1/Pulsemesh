@@ -191,8 +191,8 @@ class SecureChunkedFileTransfer(
         val name = source.file.name.toByteArray(StandardCharsets.UTF_8)
         require(name.isNotEmpty() && name.size <= MAX_FILENAME_BYTES) { "Filename is too long" }
 
-        val socketInput = DataInputStream(socket.getInputStream())
-        val output = DataOutputStream(socket.getOutputStream())
+        val socketInput = DataInputStream(BufferedInputStream(socket.getInputStream(), SOCKET_BUFFER_SIZE_BYTES))
+        val output = DataOutputStream(java.io.BufferedOutputStream(socket.getOutputStream(), SOCKET_BUFFER_SIZE_BYTES))
 
         // Hash bytes as they are streamed instead of pre-reading the entire file.
         val metadata = ByteArrayOutputStream().also { bytes ->
@@ -221,8 +221,7 @@ class SecureChunkedFileTransfer(
             while (sent < total) {
                 ensureNotExpired(deadlineMs)
                 val count = minOf(chunkSizeBytes.toLong(), total - sent).toInt()
-                val read = input.read(buffer, 0, count)
-                if (read <= 0) throw EOFException("Source file changed or ended during transfer")
+                val read = readChunkFully(input, buffer, count)
                 digest.update(buffer, 0, read)
                 val chunk = ByteArrayOutputStream(read + 5).also { bytes ->
                     DataOutputStream(bytes).use { data ->
@@ -426,8 +425,8 @@ class SecureChunkedFileTransfer(
         cipher: SharedFileCipher?,
         aadForFile: (File) -> ByteArray
     ) {
-        val input = DataInputStream(socket.getInputStream())
-        val output = DataOutputStream(socket.getOutputStream())
+        val input = DataInputStream(BufferedInputStream(socket.getInputStream(), SOCKET_BUFFER_SIZE_BYTES))
+        val output = DataOutputStream(java.io.BufferedOutputStream(socket.getOutputStream(), SOCKET_BUFFER_SIZE_BYTES))
         val metadata = DataInputStream(ByteArrayInputStream(readSecureFrame(input, session, deadlineMs)))
         require(metadata.readUnsignedByte() == TYPE_METADATA) { "Expected secure metadata" }
         val nameLength = metadata.readUnsignedShort()
@@ -556,6 +555,18 @@ class SecureChunkedFileTransfer(
             activeTransfers.remove(transferKey)
             if (budgetAcquired) transferBudget?.release(budgetToken)
         }
+    }
+
+    /** Fill each negotiated chunk before framing it; stream reads are allowed to be short. */
+    private fun readChunkFully(input: InputStream, buffer: ByteArray, expected: Int): Int {
+        var offset = 0
+        while (offset < expected) {
+            val count = input.read(buffer, offset, expected - offset)
+            if (count < 0) throw EOFException("Source file changed or ended during transfer")
+            if (count == 0) continue
+            offset += count
+        }
+        return offset
     }
 
     private fun readSecureFrame(
