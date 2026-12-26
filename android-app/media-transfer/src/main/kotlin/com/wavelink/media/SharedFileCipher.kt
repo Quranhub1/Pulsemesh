@@ -46,19 +46,20 @@ abstract class SharedFileCipher {
         val cipher = createCipher(CIPHER_ENCRYPT_MODE, aad, null)
         val iv = cipher.iv
         require(iv.size == NONCE_BYTES) { "Unexpected GCM nonce size" }
-        ciphertext.write(MAGIC)
-        ciphertext.write(VERSION)
-        writeLong(ciphertext, plaintextSize)
-        ciphertext.write(iv)
-        CipherOutputStream(ciphertext, cipher).use { output ->
+        val bufferedCiphertext = java.io.BufferedOutputStream(ciphertext, STREAM_BUFFER_BYTES)
+        bufferedCiphertext.write(MAGIC)
+        bufferedCiphertext.write(VERSION)
+        writeLong(bufferedCiphertext, plaintextSize)
+        bufferedCiphertext.write(iv)
+        CipherOutputStream(bufferedCiphertext, cipher).use { output ->
             val buffer = ByteArray(STREAM_BUFFER_BYTES)
             while (true) {
                 val read = plaintext.read(buffer)
                 if (read < 0) break
+                if (read == 0) continue
                 output.write(buffer, 0, read)
             }
         }
-        ciphertext.flush()
     }
 
     fun decrypt(ciphertext: InputStream, plaintext: OutputStream, aad: ByteArray) {
@@ -157,7 +158,7 @@ abstract class SharedFileCipher {
         private const val VERSION = 1
         private const val NONCE_BYTES = 12
         private val HEADER_BYTES = MAGIC.size + 1 + 8 + NONCE_BYTES
-        private const val STREAM_BUFFER_BYTES = 64 * 1024
+        private const val STREAM_BUFFER_BYTES = 256 * 1024
         private const val CIPHER_ENCRYPT_MODE = Cipher.ENCRYPT_MODE
         private const val CIPHER_DECRYPT_MODE = Cipher.DECRYPT_MODE
         private const val GCM_TAG_BITS = 128
