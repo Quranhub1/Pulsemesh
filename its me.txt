@@ -1,0 +1,465 @@
+C:\Users\JOES TECH\Desktop\Pulsemesh-PC-Test>"C:\Users\JOES TECH\Downloads\platform-tools-latest-windows\platform-tools\adb.exe" -s LVFUR8HQ4DIRGU7S shell cat /proc/net/tcp6
+  sl  local_address                         remote_address                        st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+   0: 0000000000000000FFFF00000100007F:A66F 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000 10134        0 14187549 1 0000000000000000 100 0 0 10 0
+   1: 000080FE00000000FFDBB704EA9313FE:0035 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000  9999        0 11614772 1 0000000000000000 100 0 0 10 0
+   2: 00000000000000000000000001000000:0035 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000  9999        0 11550076 1 0000000000000000 100 0 0 10 0
+   3: 00000000000000000000000000000000:231F 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000 10226        0 13601089 1 0000000000000000 100 0 0 10 0
+   4: 0000000000000000FFFF0000ED69AD0A:D61A 0000000000000000FFFF00002A201268:01BB 01 00000000:00000000 00:00000000 00000000 10147        0 14247884 1 0000000000000000 34 4 28 10 -1
+   5: 0000000000000000FFFF0000ED69AD0A:AB64 0000000000000000FFFF0000547FFB8E:01BB 01 00000000:00000022 00:00000000 00000000 10012        0 14247483 2 0000000000000000 49 4 24 10 -1
+   6: 0000000000000000FFFF0000ED69AD0A:E968 0000000000000000FFFF0000BC016642:146C 01 00000000:00000000 00:00000000 00000000 10013        0 10534624 2 0000000000000000 37 4 29 7 7
+   7: 0000000000000000FFFF0000ED69AD0A:9F3E 0000000000000000FFFF0000278500B1:22B8 01 00000000:00000000 00:00000000 00000000 10125        0 10535387 1 0000000000000000 73 4 28 10 -1
+   8: 0000000000000000FFFF0000ED69AD0A:D60E 0000000000000000FFFF00002A201268:01BB 01 00000000:00000000 00:00000000 00000000 10147        0 14238601 1 0000000000000000 26 4 30 10 -1
+
+C:\Users\JOES TECH\Desktop\Pulsemesh-PC-Test>"C:\Users\JOES TECH\Downloads\platform-tools-latest-windows\platform-tools\adb.exe" -s LVFUR8HQ4DIRGU7S shell am force-stop com.wavelink.pulsemesh
+
+C:\Users\JOES TECH\Desktop\Pulsemesh-PC-Test>"C:\Users\JOES TECH\Downloads\platform-tools-latest-windows\platform-tools\adb.exe" -s LVFUR8HQ4DIRGU7S shell cat /proc/net/tcp6
+  sl  local_address                         remote_address                        st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+   0: 00000000000000000000000000000000:BBEE 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000 10226        0 14295531 1 0000000000000000 100 0 0 10 0
+   1: 0000000000000000FFFF00000100007F:A66F 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000 10134        0 14187549 1 0000000000000000 100 0 0 10 0
+   2: 000080FE00000000FFDBB704EA9313FE:0035 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000  9999        0 11614772 1 0000000000000000 100 0 0 10 0
+   3: 00000000000000000000000001000000:0035 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000  9999        0 11550076 1 0000000000000000 100 0 0 10 0
+   4: 00000000000000000000000000000000:231F 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000 10226        0 14295530 1 0000000000000000 100 0 0 10 0
+   5: 0000000000000000FFFF0000ED69AD0A:D61A 0000000000000000FFFF00002A201268:01BB 01 00000000:00000000 00:00000000 00000000 10147        0 14247884 1 0000000000000000 34 4 28 10 -1
+   6: 0000000000000000FFFF0000ED69AD0A:AB64 0000000000000000FFFF0000547FFB8E:01BB 01 00000000:00000022 00:00000000 00000000 10012        0 14247483 2 0000000000000000 49 4 24 10 -1
+   7: 0000000000000000FFFF0000ED69AD0A:E968 0000000000000000FFFF0000BC016642:146C 01 00000000:00000000 00:00000000 00000000 10013        0 10534624 2 0000000000000000 37 4 31 7 7
+   8: 0000000000000000FFFF0000ED69AD0A:9F3E 0000000000000000FFFF0000278500B1:22B8 01 00000000:00000000 00:00000000 00000000 10125        0 10535387 1 0000000000000000 73 4 28 10 -1
+   9: 0000000000000000FFFF0000ED69AD0A:D60E 0000000000000000FFFF00002A201268:01BB 01 00000000:00000000 00:00000000 00000000 10147        0 14238601 1 0000000000000000 26 4 30 10 -1
+
+C:\Users\JOES TECH\Desktop\Pulsemesh-PC-Test>java PulsemeshCallPeer.java call 192.168.42.129 48110 b0a88b3fa2b69965e9ba4c90bdf0d0cad51a28eb88b8b7b79e58f6063c2b6e15 10000
+PC test-peer SHA-256 fingerprint:
+b80681a795cc00360a665d27835254fc0a38446dfa1e3c442f0db97a5f04d27b
+Keep the two identity files in this folder; the fingerprint must remain unchanged.
+TCP connected to 192.168.42.129:48110
+AUTHENTICATED: signed ECDH handshake and phone fingerprint verified.
+PC UDP media test port: 58531
+INVITE sent. Accept or decline the incoming call on the vivo Y93.
+TEST PEER ERROR: EOFException: null
+java.io.EOFException
+        at java.base/java.io.DataInputStream.readFully(DataInputStream.java:210)
+        at java.base/java.io.DataInputStream.readInt(DataInputStream.java:385)
+        at PulsemeshCallPeer$SecureChannel.receive(PulsemeshCallPeer.java:316)
+        at PulsemeshCallPeer.runCall(PulsemeshCallPeer.java:96)
+        at PulsemeshCallPeer.main(PulsemeshCallPeer.java:46)
+        at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:103)
+        at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+        at jdk.compiler/com.sun.tools.javac.launcher.Main.execute(Main.java:484)
+        at jdk.compiler/com.sun.tools.javac.launcher.Main.run(Main.java:208)
+        at jdk.compiler/com.sun.tools.javac.launcher.Main.main(Main.java:135)
+
+C:\Users\JOES TECH\Desktop\Pulsemesh-PC-Test>"C:\Users\JOES TECH\Downloads\platform-tools-latest-windows\platform-tools\adb.exe" -s LVFUR8HQ4DIRGU7S logcat -d -v threadtime | findstr /i "pulsemesh CallManager SecureSignalChannel CallSession AndroidRuntime FATAL Exception""C:\Users\JOES TECH\Downloads\platform-tools-latest-windows\platform-tools\adb.exe" -s LVFUR8HQ4DIRGU7S logcat -d -v threadtime | findstr /i "pulsemesh CallManager SecureSignalChannel CallSession AndroidRuntime FATAL Exception"
+FINDSTR: Cannot open TECH\Downloads\platform-tools-latest-windows\platform-tools\adb.exe -s LVFUR8HQ4DIRGU7S logcat -d -v threadtime
+
+C:\Users\JOES TECH\Desktop\Pulsemesh-PC-Test>"C:\Users\JOES TECH\Downloads\platform-tools-latest-windows\platform-tools\adb.exe" -s LVFUR8HQ4DIRGU7S logcat -d -v threadtime | findstr /i "pulsemesh CallManager SecureSignalChannel CallSession AndroidRuntime FATAL Exception""C:\Users\JOES TECH\Downloads\platform-tools-latest-windows\platform-tools\adb.exe" -s LVFUR8HQ4DIRGU7S logcat -d -v threadtime | findstr /i "pulsemesh CallManager SecureSignalChannel CallSession AndroidRuntime FATAL Exception"
+
+C:\Users\JOES TECH\Desktop\Pulsemesh-PC-Test>"C:\Users\JOES TECH\Downloads\platform-tools-latest-windows\platform-tools\adb.exe" -s LVFUR8HQ4DIRGU7S logcat -d -v threadtime | findstr /i "pulsemesh CallManager SecureSignalChannel CallSession AndroidRuntime FATAL Exception"
+12-26 03:20:41.554   876   876 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 876 (vendor.nxp.nxpn), pid 876 (vendor.nxp.nxpn)
+12-26 03:20:46.554   916   916 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 916 (vendor.nxp.nxpn), pid 916 (vendor.nxp.nxpn)
+12-26 03:20:48.580  1340   935 I SecurityController: Exception: could not bind to KeyChainService
+12-26 03:20:51.555   941   941 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 941 (vendor.nxp.nxpn), pid 941 (vendor.nxp.nxpn)
+12-26 03:20:56.556  1042  1042 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 1042 (vendor.nxp.nxpn), pid 1042 (vendor.nxp.nxpn)
+12-26 03:20:58.477  1759 28787 W HttpCallTransport: android.accounts.AuthenticatorException
+12-26 03:20:58.477  1759 28787 W DocumentsProviderAuthEr: android.accounts.AuthenticatorException
+12-26 03:21:00.046  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.android.BBKClock/res/drawable-sw360dp-xhdpi/clock_hour.png (No such file or directory)
+12-26 03:21:00.047  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.android.BBKClock/res/drawable-sw360dp-xhdpi/clock_minute.png (No such file or directory)
+12-26 03:21:00.048  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.android.BBKClock/res/drawable-sw360dp-xhdpi/clock_dial.png (No such file or directory)
+12-26 03:21:00.050  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.android.BBKClock/res/drawable-sw360dp-xhdpi/clock_dial_center.png (No such file or directory)
+12-26 03:21:00.475  1759 26506 W HttpCallTransport: android.accounts.AuthenticatorException
+12-26 03:21:00.476  1759 26506 W DocumentsProviderAuthEr: android.accounts.AuthenticatorException
+12-26 03:21:01.558  1051  1051 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 1051 (vendor.nxp.nxpn), pid 1051 (vendor.nxp.nxpn)
+12-26 03:21:06.558  1063  1063 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 1063 (vendor.nxp.nxpn), pid 1063 (vendor.nxp.nxpn)
+12-26 03:21:11.559  1071  1071 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 1071 (vendor.nxp.nxpn), pid 1071 (vendor.nxp.nxpn)
+12-26 03:21:16.560  1084  1084 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 1084 (vendor.nxp.nxpn), pid 1084 (vendor.nxp.nxpn)
+12-26 03:21:18.598  1340  1090 I SecurityController: Exception: could not bind to KeyChainService
+12-26 03:21:21.561  1093  1093 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 1093 (vendor.nxp.nxpn), pid 1093 (vendor.nxp.nxpn)
+12-26 03:21:26.525  8715  1131 I System.out: e:java.lang.ClassNotFoundException: com.mediatek.cta.CtaHttp
+12-26 03:21:26.562  1132  1132 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 1132 (vendor.nxp.nxpn), pid 1132 (vendor.nxp.nxpn)
+12-26 03:21:27.946  1145  1145 W _V_UnifiedEmail: org.json.JSONException: No value for name
+12-26 03:21:27.948  1145  1145 E _V_UnifiedEmail: java.lang.IllegalArgumentException: AccountCacheEntry de-serializing failed. Account object could not be created from the JSONObject: {"acct":"{\"type\":\"com.vivo.email\",\"providerVersion\":1,\"accountUri\":\"content:\\\/\\\/com.vivo.email.provider\\\/uiaccount\\\/3\",\"capabilities\":28328033,\"folderListUri\":\"content:\\\/\\\/com.vivo.email.provider\\\/uifolders\\\/3\",\"fullFolderListUri\":\"content:\\\/\\\/com.vivo.email.provider\\\/uifullfolders\\\/3\",\"allFolderListUri\":\"content:\\\/\\\/com.vivo.email.provider\\\/uiallfolders\\\/3\",\"searchUri\":\"content:\\\/\\\/com.vivo.email.provider\\\/uisearch\\\/3\",\"accountFromAddresses\":\"\",\"expungeMessageUri\":\"\",\"undoUri\":\"content:\\\/\\\/com.vivo.email.provider\\\/uiundo\",\"accountSettingsIntentUri\":\"content:\\\/\\\/ui.email.android.com\\\/settings?account=3\",\"helpIntentUri\":\"\",\"sendFeedbackIntentUri\":\"\",\"reauthenticationUri\":\"auth:\\\/\\\/com.vivo.email.ACCOUNT_SETTINGS\\\/incoming\\\/?ACCOUNT_ID=3\",\"syncStatus\":0,\"composeUri\":\"content:\\\/\\\/ui.email2.android.com\\\/compose?account=3\",\"mimeType\":\"application\\\/email-ls\",\"recentFolderListUri\":\"content:\\\/\\\/com.vivo.email.provider\\\/uirecentfolders\\\/3\",\"color\":-15186385,\"defaultRecentFolderListUri\":\"content:\\\/\\\/com.vivo.email.provider\\\/uidefaultrecentfolders\\\/3\",\"manualSyncUri\":\"\",\"viewProxyUri\":\"\",\"accountCookieUri\":\"\",\"updateSettingsUri\":\"content:\\\/\\\/com.vivo.email.provider\\\/uiacctsettings\",\"enableMessageTransforms\":1,\"syncAuthority\":\"com.vivo.email.provider\",\"quickResponseUri\":\"content:\\\/\\\/com.vivo.email.provider\\\/quickresponse\\\/account\\\/3\",\"settingsFragmentClass\":\"com.android.email.activity.setup.AccountSettingsFragment\",\"securityHold\":0,\"accountSecurityUri\":\"auth:\\\/\\\/com.vivo.email.ACCOUNT_SECURITY\\\/?ACCOUNT_ID=3&SHOW_DIALOG=false\",\"contactMessageFolderUri\":\"content:\\\/\\\/com.vivo.email.provider\\\/uicontactmessagefolder\\\/3\",\"settings\":{\"signature\":\"\",\"auto_advance\":1,\"snap_headers\":0,\"reply_behavior\":0,\"conversation_list_icon\":1,\"confirm_delete\":false,\"confirm_archive\":false,\"confirm_send\":false,\"default_inbox\":\"content:\\\/\\\/com.vivo.email.provider\\\/uifolder\\\/24\",\"default_inbox_name\":\"Inbox\",\"force_reply_from_default\":false,\"max_attachment_size\":0,\"swipe\":1,\"importance_markers_enabled\":false,\"show_chevrons_enabled\":false,\"setup_intent_uri\":\"\",\"conversation_view_mode\":-1,\"veiled_address_pattern\":\"\",\"move_to_inbox\":\"content:\\\/\\\/com.vivo.email.provider\\\/uifolder\\\/24\",\"show_images\":1,\"welcome_tour_shown_version\":0,\"avatar\":\"\",\"sign_type\":1}}","queryUri":"content:\/\/com.vivo.email.provider\/uiaccts"}
+12-26 03:21:28.130  1145  1145 E _V_icupgrade_v: ReportBase: Caused by: java.lang.ClassNotFoundException: Didn't find class "com.vivo.analytics.VivoDataReport" on path: DexPathList[[zip file "/data/app/com.vivo.email-568vbtJpA77wzLmEpelrmA==/base.apk"],nativeLibraryDirectories=[/data/app/com.vivo.email-568vbtJpA77wzLmEpelrmA==/lib/arm64, /data/app/com.vivo.email-568vbtJpA77wzLmEpelrmA==/base.apk!/lib/arm64-v8a, /system/lib64, /vendor/lib64]]
+12-26 03:21:28.164  1145  1203 W System.err: java.lang.SecurityException: Failed to find provider com.vivo.handoff.settings for user 0; expected to find a valid ContentProvider for this authority
+12-26 03:21:28.164  1145  1203 W System.err:    at android.os.Parcel.readException(Parcel.java:2013)
+12-26 03:21:28.164  1145  1203 W System.err:    at android.os.Parcel.readException(Parcel.java:1959)
+12-26 03:21:28.166  1145  1203 W System.err: java.lang.SecurityException: Failed to find provider com.vivo.handoff.settings for user 0; expected to find a valid ContentProvider for this authority
+12-26 03:21:28.166  1145  1203 W System.err:    at android.os.Parcel.readException(Parcel.java:2013)
+12-26 03:21:28.166  1145  1203 W System.err:    at android.os.Parcel.readException(Parcel.java:1959)
+12-26 03:21:28.474  1759 28787 W HttpCallTransport: android.accounts.AuthenticatorException
+12-26 03:21:28.475  1759 28787 W DocumentsProviderAuthEr: android.accounts.AuthenticatorException
+12-26 03:21:28.553  1145  1257 I System.out: e:java.lang.ClassNotFoundException: com.mediatek.cta.CtaHttp
+12-26 03:21:28.603  1145  1344 I System.out: e:java.lang.ClassNotFoundException: com.mediatek.cta.CtaHttp
+12-26 03:21:29.611  1145  1344 I System.out: e:java.lang.ClassNotFoundException: com.mediatek.cta.CtaHttp
+12-26 03:21:30.519  1759 28787 W HttpCallTransport: android.accounts.AuthenticatorException
+12-26 03:21:30.520  1759 28787 W DocumentsProviderAuthEr: android.accounts.AuthenticatorException
+12-26 03:21:30.543  1145  1365 W Binder  : java.lang.IndexOutOfBoundsException
+12-26 03:21:30.551  1145  1257 I System.out: e:java.lang.ClassNotFoundException: com.mediatek.cta.CtaHttp
+12-26 03:21:30.612  1145  1344 E _V_PopImapSyncService: com.android.emailcommon.mail.AuthenticationFailedException: Auth error getting auth token
+12-26 03:21:30.634  1340  1340 W NotificationOpsManager: SystemUI|error at isNotificationBlockable: android.content.pm.PackageManager$NameNotFoundException: vivo.keyguard.music.notification
+12-26 03:21:30.659  2514  2623 E Parcel  : java.lang.ClassNotFoundException: com.android.emailcommon.provider.Account
+12-26 03:21:30.659  2514  2623 E Parcel  : Caused by: java.lang.ClassNotFoundException: com.android.emailcommon.provider.Account
+12-26 03:21:30.760   417   417 I SurfaceFlinger: screenshot (com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity#0)
+12-26 03:21:30.833  1340  1340 W NotificationOpsManager: SystemUI|error at isNotificationBlockable: android.content.pm.PackageManager$NameNotFoundException: vivo.keyguard.music.notification
+12-26 03:21:30.861  1340  1340 W NotificationOpsManager: SystemUI|error at isNotificationBlockable: android.content.pm.PackageManager$NameNotFoundException: vivo.keyguard.music.notification
+12-26 03:21:30.925   417   417 I SurfaceFlinger: screenshot (com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity#0)
+12-26 03:21:30.979   417   417 I SurfaceFlinger: screenshot (com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity#0)
+12-26 03:21:30.996  1340  1340 W NotificationOpsManager: SystemUI|error at isNotificationBlockable: android.content.pm.PackageManager$NameNotFoundException: vivo.keyguard.music.notification
+12-26 03:21:31.019  1340  1340 W NotificationOpsManager: SystemUI|error at isNotificationBlockable: android.content.pm.PackageManager$NameNotFoundException: vivo.keyguard.music.notification
+12-26 03:21:31.062  1340  1340 W NotificationOpsManager: SystemUI|error at isNotificationBlockable: android.content.pm.PackageManager$NameNotFoundException: vivo.keyguard.music.notification
+12-26 03:21:31.164   417   417 I SurfaceFlinger: screenshot (com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity#0)
+12-26 03:21:31.176   417   417 I SurfaceFlinger: screenshot (com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity#0)
+12-26 03:21:31.226   417   417 I SurfaceFlinger: screenshot (com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity#0)
+12-26 03:21:31.260   417   417 I SurfaceFlinger: screenshot (com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity#0)
+12-26 03:21:31.292   417   417 I SurfaceFlinger: screenshot (com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity#0)
+12-26 03:21:31.385  1145  1263 W Binder  : java.lang.IndexOutOfBoundsException
+12-26 03:21:31.388  1145  1257 E _V_UnifiedEmail: com.android.emailcommon.mail.AuthenticationFailedException: Auth error getting auth token
+12-26 03:21:31.506  1340  1340 W NotificationOpsManager: SystemUI|error at isNotificationBlockable: android.content.pm.PackageManager$NameNotFoundException: vivo.keyguard.music.notification
+12-26 03:21:31.512  2514  2623 E Parcel  : java.lang.ClassNotFoundException: com.android.emailcommon.provider.Account
+12-26 03:21:31.512  2514  2623 E Parcel  : Caused by: java.lang.ClassNotFoundException: com.android.emailcommon.provider.Account
+12-26 03:21:31.569  1409  1409 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 1409 (vendor.nxp.nxpn), pid 1409 (vendor.nxp.nxpn)
+12-26 03:21:31.580  1340  1340 W NotificationOpsManager: SystemUI|error at isNotificationBlockable: android.content.pm.PackageManager$NameNotFoundException: vivo.keyguard.music.notification
+12-26 03:21:36.507  1340  1340 W NotificationOpsManager: SystemUI|error at isNotificationBlockable: android.content.pm.PackageManager$NameNotFoundException: vivo.keyguard.music.notification
+12-26 03:21:36.565  1453  1453 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 1453 (vendor.nxp.nxpn), pid 1453 (vendor.nxp.nxpn)
+12-26 03:21:36.678  1340  1340 W NotificationOpsManager: SystemUI|error at isNotificationBlockable: android.content.pm.PackageManager$NameNotFoundException: vivo.keyguard.music.notification
+12-26 03:21:36.702  1340  1340 W NotificationOpsManager: SystemUI|error at isNotificationBlockable: android.content.pm.PackageManager$NameNotFoundException: vivo.keyguard.music.notification
+12-26 03:21:41.495  1340  1340 W NotificationOpsManager: SystemUI|error at isNotificationBlockable: android.content.pm.PackageManager$NameNotFoundException: vivo.keyguard.music.notification
+12-26 03:21:41.550  1340  1340 W NotificationOpsManager: SystemUI|error at isNotificationBlockable: android.content.pm.PackageManager$NameNotFoundException: vivo.keyguard.music.notification
+12-26 03:21:41.566  1462  1462 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 1462 (vendor.nxp.nxpn), pid 1462 (vendor.nxp.nxpn)
+12-26 03:21:46.566  1475  1475 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 1475 (vendor.nxp.nxpn), pid 1475 (vendor.nxp.nxpn)
+12-26 03:21:47.816 25246 25246 I ADB_SERVICES: service_to_fd shell,v2,TERM=xterm-256color,raw:pidof com.wavelink.pulsemesh
+12-26 03:21:48.622  1340  1380 I SecurityController: Exception: could not bind to KeyChainService
+12-26 03:21:51.567  1485  1485 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 1485 (vendor.nxp.nxpn), pid 1485 (vendor.nxp.nxpn)
+12-26 03:21:56.569  1504  1504 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 1504 (vendor.nxp.nxpn), pid 1504 (vendor.nxp.nxpn)
+12-26 03:21:58.212  1145  1270 I _V_VCodeI/JavaExceptionHandler: skip ReportRunnable, last:1798243611342
+12-26 03:21:58.516  1759 28787 W HttpCallTransport: android.accounts.AuthenticatorException
+12-26 03:21:58.516  1759 28787 W DocumentsProviderAuthEr: android.accounts.AuthenticatorException
+12-26 03:21:58.531  1759 15143 W HttpCallTransport: android.accounts.AuthenticatorException
+12-26 03:21:58.532  1759 15143 W DocumentsProviderAuthEr: android.accounts.AuthenticatorException
+12-26 03:21:58.924  1759 26506 W HttpCallTransport: android.accounts.AuthenticatorException
+12-26 03:21:58.924  1759 26506 W DocumentsProviderAuthEr: android.accounts.AuthenticatorException
+12-26 03:22:00.044  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.android.BBKClock/res/drawable-sw360dp-xhdpi/clock_hour.png (No such file or directory)
+12-26 03:22:00.045  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.android.BBKClock/res/drawable-sw360dp-xhdpi/clock_minute.png (No such file or directory)
+12-26 03:22:00.047  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.android.BBKClock/res/drawable-sw360dp-xhdpi/clock_dial.png (No such file or directory)
+12-26 03:22:00.049  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.android.BBKClock/res/drawable-sw360dp-xhdpi/clock_dial_center.png (No such file or directory)
+12-26 03:22:00.555  1759 26507 W HttpCallTransport: android.accounts.AuthenticatorException
+12-26 03:22:00.556  1759 26507 W DocumentsProviderAuthEr: android.accounts.AuthenticatorException
+12-26 03:22:01.570  1518  1518 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 1518 (vendor.nxp.nxpn), pid 1518 (vendor.nxp.nxpn)
+12-26 03:22:06.570  1531  1531 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 1531 (vendor.nxp.nxpn), pid 1531 (vendor.nxp.nxpn)
+12-26 03:22:07.523  8715  1143 I System.out: e:java.lang.ClassNotFoundException: com.mediatek.cta.CtaHttp
+12-26 03:22:11.571  1547  1547 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 1547 (vendor.nxp.nxpn), pid 1547 (vendor.nxp.nxpn)
+12-26 03:22:16.572  1560  1560 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 1560 (vendor.nxp.nxpn), pid 1560 (vendor.nxp.nxpn)
+12-26 03:22:18.662  1340  1566 I SecurityController: Exception: could not bind to KeyChainService
+12-26 03:22:21.573  1571  1571 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 1571 (vendor.nxp.nxpn), pid 1571 (vendor.nxp.nxpn)
+12-26 03:22:26.574  1587  1587 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 1587 (vendor.nxp.nxpn), pid 1587 (vendor.nxp.nxpn)
+12-26 03:22:28.536  1759 26506 W HttpCallTransport: android.accounts.AuthenticatorException
+12-26 03:22:28.536  1759 26506 W DocumentsProviderAuthEr: android.accounts.AuthenticatorException
+12-26 03:22:30.559  1759 28787 W HttpCallTransport: android.accounts.AuthenticatorException
+12-26 03:22:30.559  1759 28787 W DocumentsProviderAuthEr: android.accounts.AuthenticatorException
+12-26 03:22:31.575  1595  1595 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 1595 (vendor.nxp.nxpn), pid 1595 (vendor.nxp.nxpn)
+12-26 03:22:36.576  1636  1636 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 1636 (vendor.nxp.nxpn), pid 1636 (vendor.nxp.nxpn)
+12-26 03:22:41.577  1644  1644 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 1644 (vendor.nxp.nxpn), pid 1644 (vendor.nxp.nxpn)
+12-26 03:22:46.578  1655  1655 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 1655 (vendor.nxp.nxpn), pid 1655 (vendor.nxp.nxpn)
+12-26 03:22:48.706  1340  1672 I SecurityController: Exception: could not bind to KeyChainService
+12-26 03:22:51.579  1677  1677 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 1677 (vendor.nxp.nxpn), pid 1677 (vendor.nxp.nxpn)
+12-26 03:22:56.580  1693  1693 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 1693 (vendor.nxp.nxpn), pid 1693 (vendor.nxp.nxpn)
+12-26 03:22:58.567  1759 28787 W HttpCallTransport: android.accounts.AuthenticatorException
+12-26 03:22:58.568  1759 28787 W DocumentsProviderAuthEr: android.accounts.AuthenticatorException
+12-26 03:23:00.053  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.android.BBKClock/res/drawable-sw360dp-xhdpi/clock_hour.png (No such file or directory)
+12-26 03:23:00.054  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.android.BBKClock/res/drawable-sw360dp-xhdpi/clock_minute.png (No such file or directory)
+12-26 03:23:00.057  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.android.BBKClock/res/drawable-sw360dp-xhdpi/clock_dial.png (No such file or directory)
+12-26 03:23:00.059  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.android.BBKClock/res/drawable-sw360dp-xhdpi/clock_dial_center.png (No such file or directory)
+12-26 03:23:00.590  1759 26506 W HttpCallTransport: android.accounts.AuthenticatorException
+12-26 03:23:00.591  1759 26506 W DocumentsProviderAuthEr: android.accounts.AuthenticatorException
+12-26 03:23:01.581  1708  1708 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 1708 (vendor.nxp.nxpn), pid 1708 (vendor.nxp.nxpn)
+12-26 03:23:06.581  1751  1751 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 1751 (vendor.nxp.nxpn), pid 1751 (vendor.nxp.nxpn)
+12-26 03:23:11.582  1773  1773 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 1773 (vendor.nxp.nxpn), pid 1773 (vendor.nxp.nxpn)
+12-26 03:23:16.584  1817  1817 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 1817 (vendor.nxp.nxpn), pid 1817 (vendor.nxp.nxpn)
+12-26 03:23:18.718  1340  1826 I SecurityController: Exception: could not bind to KeyChainService
+12-26 03:23:21.586  2002  2002 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 2002 (vendor.nxp.nxpn), pid 2002 (vendor.nxp.nxpn)
+12-26 03:23:22.225  1340  1340 W NotificationOpsManager: SystemUI|error at isNotificationBlockable: android.content.pm.PackageManager$NameNotFoundException: vivo.keyguard.music.notification
+12-26 03:23:22.271  1340  1340 W NotificationOpsManager: SystemUI|error at isNotificationBlockable: android.content.pm.PackageManager$NameNotFoundException: vivo.keyguard.music.notification
+12-26 03:23:22.338  1340  1340 W NotificationOpsManager: SystemUI|error at isNotificationBlockable: android.content.pm.PackageManager$NameNotFoundException: vivo.keyguard.music.notification
+12-26 03:23:23.076  1833  1917 E WebViewFactory: No such method for getDefinedWebViewPackageName: java.lang.NoSuchMethodException: getDefinedWebViewPackageName []
+12-26 03:23:23.377  1833  1917 I zygote64: Caused by: java.lang.ClassNotFoundException: Didn't find class "android.webkit.PacProcessor" on path: DexPathList[[zip file "/data/app/com.android.chrome-BZa_isTuj00hu-Q3XYuvZg==/base.apk"],nativeLibraryDirectories=[/data/app/com.android.chrome-BZa_isTuj00hu-Q3XYuvZg==/lib/arm64, /data/app/com.android.chrome-BZa_isTuj00hu-Q3XYuvZg==/base.apk!/lib/arm64-v8a, /system/lib64, /vendor/lib64]]
+12-26 03:23:23.380  1833  1917 I zygote64: Caused by: java.lang.ClassNotFoundException: Didn't find class "android.webkit.PacProcessor" on path: DexPathList[[zip file "/data/app/com.android.chrome-BZa_isTuj00hu-Q3XYuvZg==/base.apk"],nativeLibraryDirectories=[/data/app/com.android.chrome-BZa_isTuj00hu-Q3XYuvZg==/lib/arm64, /data/app/com.android.chrome-BZa_isTuj00hu-Q3XYuvZg==/base.apk!/lib/arm64-v8a, /system/lib64, /vendor/lib64]]
+12-26 03:23:23.383  1833  1917 I zygote64: Caused by: java.lang.ClassNotFoundException: Didn't find class "android.webkit.PacProcessor" on path: DexPathList[[zip file "/data/app/com.android.chrome-BZa_isTuj00hu-Q3XYuvZg==/base.apk"],nativeLibraryDirectories=[/data/app/com.android.chrome-BZa_isTuj00hu-Q3XYuvZg==/lib/arm64, /data/app/com.android.chrome-BZa_isTuj00hu-Q3XYuvZg==/base.apk!/lib/arm64-v8a, /system/lib64, /vendor/lib64]]
+12-26 03:23:23.396  1833  1917 I zygote64: Caused by: java.lang.ClassNotFoundException: Didn't find class "android.webkit.PacProcessor" on path: DexPathList[[zip file "/data/app/com.android.chrome-BZa_isTuj00hu-Q3XYuvZg==/base.apk"],nativeLibraryDirectories=[/data/app/com.android.chrome-BZa_isTuj00hu-Q3XYuvZg==/lib/arm64, /data/app/com.android.chrome-BZa_isTuj00hu-Q3XYuvZg==/base.apk!/lib/arm64-v8a, /system/lib64, /vendor/lib64]]
+12-26 03:23:23.397  1833  1917 I zygote64: Caused by: java.lang.ClassNotFoundException: Didn't find class "android.webkit.PacProcessor" on path: DexPathList[[zip file "/data/app/com.android.chrome-BZa_isTuj00hu-Q3XYuvZg==/base.apk"],nativeLibraryDirectories=[/data/app/com.android.chrome-BZa_isTuj00hu-Q3XYuvZg==/lib/arm64, /data/app/com.android.chrome-BZa_isTuj00hu-Q3XYuvZg==/base.apk!/lib/arm64-v8a, /system/lib64, /vendor/lib64]]
+12-26 03:23:23.398  1833  1917 I zygote64: Caused by: java.lang.ClassNotFoundException: Didn't find class "android.webkit.PacProcessor" on path: DexPathList[[zip file "/data/app/com.android.chrome-BZa_isTuj00hu-Q3XYuvZg==/base.apk"],nativeLibraryDirectories=[/data/app/com.android.chrome-BZa_isTuj00hu-Q3XYuvZg==/lib/arm64, /data/app/com.android.chrome-BZa_isTuj00hu-Q3XYuvZg==/base.apk!/lib/arm64-v8a, /system/lib64, /vendor/lib64]]
+12-26 03:23:24.186  1833  1914 I zygote64: Caused by: java.lang.ClassNotFoundException: Didn't find class "org.chromium.net.Proxy$HttpConnectCallback$Request" on path: DexPathList[[zip file "/data/user_de/0/com.google.android.gms/app_chimera/m/00000948/CronetDynamite.uncompressed.apk"],nativeLibraryDirectories=[/data/user_de/0/com.google.android.gms/app_chimera/m/00000948/n/arm64-v8a, /system/lib64, /vendor/lib64]]
+12-26 03:23:26.587  2281  2281 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 2281 (vendor.nxp.nxpn), pid 2281 (vendor.nxp.nxpn)
+12-26 03:23:28.553  1759 28787 W HttpCallTransport: android.accounts.AuthenticatorException
+12-26 03:23:28.553  1759 28787 W DocumentsProviderAuthEr: android.accounts.AuthenticatorException
+12-26 03:23:28.588  1759 26507 W HttpCallTransport: android.accounts.AuthenticatorException
+12-26 03:23:28.588  1759 26507 W DocumentsProviderAuthEr: android.accounts.AuthenticatorException
+12-26 03:23:28.951  1759 15143 W HttpCallTransport: android.accounts.AuthenticatorException
+12-26 03:23:28.952  1759 15143 W DocumentsProviderAuthEr: android.accounts.AuthenticatorException
+12-26 03:23:30.634  1759 28787 W HttpCallTransport: android.accounts.AuthenticatorException
+12-26 03:23:30.634  1759 28787 W DocumentsProviderAuthEr: android.accounts.AuthenticatorException
+12-26 03:23:31.587  2298  2298 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 2298 (vendor.nxp.nxpn), pid 2298 (vendor.nxp.nxpn)
+12-26 03:23:36.589  2394  2394 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 2394 (vendor.nxp.nxpn), pid 2394 (vendor.nxp.nxpn)
+12-26 03:23:41.589  2416  2416 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 2416 (vendor.nxp.nxpn), pid 2416 (vendor.nxp.nxpn)
+12-26 03:23:46.590  2427  2427 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 2427 (vendor.nxp.nxpn), pid 2427 (vendor.nxp.nxpn)
+12-26 03:23:48.735  1340  2442 I SecurityController: Exception: could not bind to KeyChainService
+12-26 03:23:51.591  2453  2453 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 2453 (vendor.nxp.nxpn), pid 2453 (vendor.nxp.nxpn)
+12-26 03:23:56.592  2475  2475 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 2475 (vendor.nxp.nxpn), pid 2475 (vendor.nxp.nxpn)
+12-26 03:23:56.998 25246 25246 I ADB_SERVICES: service_to_fd shell,v2,TERM=xterm-256color,raw:am force-stop com.wavelink.pulsemesh
+12-26 03:23:57.052   884  3207 I ActivityManager: Force stopping com.wavelink.pulsemesh appid=10226 user=0: from pid 2483
+12-26 03:23:57.056   884  3207 I ActivityManager: Killing 16206:com.wavelink.pulsemesh/u0a226 (adj 0): stop com.wavelink.pulsemesh
+12-26 03:23:57.061   884  3207 W ActivityManager: Force removing ActivityRecord{32dce5 u0 com.wavelink.pulsemesh/.MainActivity t135}: app died, no saved state
+12-26 03:23:57.089  1340  1340 I StatusBarColorController: SystemUI|onStatusBarBackgroundChanged:  componentName= ComponentInfo{com.wavelink.pulsemesh/com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity}, statusBarIconStyle = 1, statusBarBgColor = ff081426, mIsBgColorLight= false, mIsLightFlag= false, isLauncher= false, isKeyguardShowing= false
+12-26 03:23:57.091   417   452 I BufferQueueProducer: [com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity#0](this:0x7f3e2d0000,id:4139,api:1,p:16206,c:417) disconnect(P): api 1
+12-26 03:23:57.091   417   452 I BufferQueueProducer: [com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity:Inset:Sub#0](this:0x7f3e2f3000,id:4141,api:2,p:16206,c:417) disconnect(P): api 2
+12-26 03:23:57.092  1340  1340 I StatusBar/NavBarView: SystemUI|onNavigationBarBackgroundChanged >> componentName = ComponentInfo{com.wavelink.pulsemesh/com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity} color = ff000000 isInputMethodTop = false isRatioRestrictWindow = false forceShowNavFlag = false
+12-26 03:23:57.100   884  1165 W InputDispatcher: channel 'cf8a970 com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity (server)' ~ Consumer closed input channel or an error occurred.  events=0x9
+12-26 03:23:57.101   884  1165 E InputDispatcher: channel 'cf8a970 com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity (server)' ~ Channel is unrecoverably broken and will be disposed!
+12-26 03:23:57.107   884  3207 W InputDispatcher: Attempted to unregister already unregistered input channel 'cf8a970 com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity (server)'
+12-26 03:23:57.118   417   452 I BufferQueueProducer: [com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity:Inset#0](this:0x7f3e2d9000,id:4140,api:2,p:16206,c:417) disconnect(P): api 2
+12-26 03:23:57.137   417   417 I BufferQueueConsumer: [com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity#0](this:0x7f3e2d0000,id:4139,api:1,p:-1,c:-1) disconnect(C)
+12-26 03:23:57.137   417   417 I BufferQueueConsumer: [com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity:Inset#0](this:0x7f3e2d9000,id:4140,api:2,p:-1,c:-1) disconnect(C)
+12-26 03:23:57.137   417   417 I BufferQueueConsumer: [com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity:Inset:Sub#0](this:0x7f3e2f3000,id:4141,api:2,p:-1,c:-1) disconnect(C)
+12-26 03:23:57.137   417   417 I BufferQueue: [com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity#0](this:0x7f3e2d0000,id:4139,api:1,p:-1,c:-1) ~BufferQueueCore
+12-26 03:23:57.138   417   417 I BufferQueue: [com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity:Inset#0](this:0x7f3e2d9000,id:4140,api:2,p:-1,c:-1) ~BufferQueueCore
+12-26 03:23:57.138   417   417 I BufferQueue: [com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity:Inset:Sub#0](this:0x7f3e2f3000,id:4141,api:2,p:-1,c:-1) ~BufferQueueCore
+12-26 03:23:57.144  1267  1325 I BtGatt.AdvertiseManager: android.os.DeadObjectException
+12-26 03:23:57.168   884  3207 I ActivityManager: Force stopping com.wavelink.pulsemesh appid=10226 user=999: from pid 2483
+12-26 03:23:57.231  1733  2195 I WhiteListHelper: UpSlide|isPkgHidedInVisitorMode >>> pkg = com.wavelink.pulsemesh, mHideIconList = null
+12-26 03:23:58.189  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.vivo.weather/res/drawable-sw360dp-xhdpi/dynamic_weather_sun.png (No such file or directory)
+12-26 03:23:58.192  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.vivo.weather/res/drawable-sw360dp-xhdpi/dynamic_weather_degree.png (No such file or directory)
+12-26 03:23:58.193  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.vivo.weather/res/drawable-sw360dp-xhdpi/dynamic_weather_minus.png (No such file or directory)
+12-26 03:23:58.607  1759 28787 W HttpCallTransport: android.accounts.AuthenticatorException
+12-26 03:23:58.607  1759 28787 W DocumentsProviderAuthEr: android.accounts.AuthenticatorException
+12-26 03:24:00.049  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.android.BBKClock/res/drawable-sw360dp-xhdpi/clock_hour.png (No such file or directory)
+12-26 03:24:00.050  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.android.BBKClock/res/drawable-sw360dp-xhdpi/clock_minute.png (No such file or directory)
+12-26 03:24:00.051  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.android.BBKClock/res/drawable-sw360dp-xhdpi/clock_dial.png (No such file or directory)
+12-26 03:24:00.054  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.android.BBKClock/res/drawable-sw360dp-xhdpi/clock_dial_center.png (No such file or directory)
+12-26 03:24:00.661  1759 26507 W HttpCallTransport: android.accounts.AuthenticatorException
+12-26 03:24:00.661  1759 26507 W DocumentsProviderAuthEr: android.accounts.AuthenticatorException
+12-26 03:24:01.593  2492  2492 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 2492 (vendor.nxp.nxpn), pid 2492 (vendor.nxp.nxpn)
+12-26 03:24:06.633  2503  2503 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 2503 (vendor.nxp.nxpn), pid 2503 (vendor.nxp.nxpn)
+12-26 03:24:10.365  1340  1921 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException:  (No such file or directory)
+12-26 03:24:10.368  2438  3639 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException:  (No such file or directory)
+12-26 03:24:10.560  1340  1340 W NotificationOpsManager: SystemUI|error at isNotificationBlockable: android.content.pm.PackageManager$NameNotFoundException: vivo.keyguard.music.notification
+12-26 03:24:11.121  1340  1340 W Bundle  : Attempt to cast generated internal exception:
+12-26 03:24:11.121  1340  1340 W Bundle  : java.lang.ClassCastException: java.lang.String cannot be cast to java.lang.Long
+12-26 03:24:11.124  2438  2438 W Bundle  : Attempt to cast generated internal exception:
+12-26 03:24:11.124  2438  2438 W Bundle  : java.lang.ClassCastException: java.lang.String cannot be cast to java.lang.Long
+12-26 03:24:11.149  1340  1340 W NotificationOpsManager: SystemUI|error at isNotificationBlockable: android.content.pm.PackageManager$NameNotFoundException: vivo.keyguard.music.notification
+12-26 03:24:11.202  2438  3639 W System.err: java.io.FileNotFoundException: /storage/emulated/0/i Music/Lyrics/140 - Vinka - My Baibe-Unknown artist.lrc (No such file or directory)
+12-26 03:24:11.635  2548  2548 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 2548 (vendor.nxp.nxpn), pid 2548 (vendor.nxp.nxpn)
+12-26 03:24:13.441 20831 21033 I System.out: e:java.lang.ClassNotFoundException: com.mediatek.cta.CtaHttp
+12-26 03:24:13.510 20831 21033 I System.out: e:java.lang.ClassNotFoundException: com.mediatek.cta.CtaHttp
+12-26 03:24:14.316 20831 21031 I System.out: e:java.lang.ClassNotFoundException: com.mediatek.cta.CtaHttp
+12-26 03:24:14.319 20831 21034 I System.out: e:java.lang.ClassNotFoundException: com.mediatek.cta.CtaHttp
+12-26 03:24:14.319 20831 21031 I System.out: e:java.lang.ClassNotFoundException: com.mediatek.cta.CtaHttp
+12-26 03:24:14.321 20831 21030 I System.out: e:java.lang.ClassNotFoundException: com.mediatek.cta.CtaHttp
+12-26 03:24:14.323 20831 21033 I System.out: e:java.lang.ClassNotFoundException: com.mediatek.cta.CtaHttp
+12-26 03:24:14.335 20831 21034 I System.out: e:java.lang.ClassNotFoundException: com.mediatek.cta.CtaHttp
+12-26 03:24:14.337 20831 21030 I System.out: e:java.lang.ClassNotFoundException: com.mediatek.cta.CtaHttp
+12-26 03:24:14.339 20831 21033 I System.out: e:java.lang.ClassNotFoundException: com.mediatek.cta.CtaHttp
+12-26 03:24:14.358  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.bbk.calendar/res/drawable-sw360dp-xhdpi/calendar_bg.png (No such file or directory)
+12-26 03:24:14.989   884  2860 I ActivityManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x30200000 cmp=com.wavelink.pulsemesh/.MainActivity bnds=[193,278][357,443] (has extras)} from uid 10045
+12-26 03:24:14.989  1658  2269 I SLService1: [Monitor]1--------[com.wavelink.pulsemesh] t [com.wavelink.pulsemesh] f [com.wavelink.pulsemesh]
+12-26 03:24:15.045   884  1114 I DecorView: setWindowBackground mBackgroundPadding = Rect(0, 0 - 0, 0), mFramePadding = Rect(0, 0 - 0, 0), pkg = com.wavelink.pulsemesh
+12-26 03:24:15.057   884  2860 I ActivityManager: Start proc 2695:com.wavelink.pulsemesh/u0a226 for activity com.wavelink.pulsemesh/.MainActivity
+12-26 03:24:15.060   417   417 I BufferQueueConsumer: [Splash Screen com.wavelink.pulsemesh#0](this:0x7f3e258000,id:4146,api:0,p:-1,c:417) setConsumerName: Splash Screen com.wavelink.pulsemesh#0
+12-26 03:24:15.060   417   417 I BufferQueueConsumer: [Splash Screen com.wavelink.pulsemesh#0](this:0x7f3e258000,id:4146,api:0,p:-1,c:417) setDefaultBufferSize: width=720 height=1520
+12-26 03:24:15.062   417   417 I BufferQueueConsumer: [Splash Screen com.wavelink.pulsemesh:Inset#0](this:0x7f3e269000,id:4147,api:0,p:-1,c:417) setConsumerName: Splash Screen com.wavelink.pulsemesh:Inset#0
+12-26 03:24:15.062   417   417 I BufferQueueConsumer: [Splash Screen com.wavelink.pulsemesh:Inset#0](this:0x7f3e269000,id:4147,api:0,p:-1,c:417) setDefaultBufferSize: width=720 height=84
+12-26 03:24:15.065   417   417 I BufferQueueConsumer: [Splash Screen com.wavelink.pulsemesh:Inset:Sub#0](this:0x7f3e279800,id:4148,api:0,p:-1,c:417) setConsumerName: Splash Screen com.wavelink.pulsemesh:Inset:Sub#0
+12-26 03:24:15.065   417   417 I BufferQueueConsumer: [Splash Screen com.wavelink.pulsemesh:Inset:Sub#0](this:0x7f3e279800,id:4148,api:0,p:-1,c:417) setDefaultBufferSize: width=1 height=1
+12-26 03:24:15.092   417   451 I BufferQueueProducer: [Splash Screen com.wavelink.pulsemesh#0](this:0x7f3e258000,id:4146,api:2,p:884,c:417) connect(P): api=2 producer=(884:system_server) producerControlledByApp=false
+12-26 03:24:15.105   417   452 I BufferQueueProducer: [Splash Screen com.wavelink.pulsemesh:Inset:Sub#0](this:0x7f3e279800,id:4148,api:2,p:884,c:417) connect(P): api=2 producer=(884:system_server) producerControlledByApp=false
+12-26 03:24:15.109   417   451 I BufferQueueProducer: [Splash Screen com.wavelink.pulsemesh:Inset#0](this:0x7f3e269000,id:4147,api:2,p:884,c:417) connect(P): api=2 producer=(884:system_server) producerControlledByApp=false
+12-26 03:24:15.118   410   431 I vendor.mediatek.hardware.power@1.1-impl: notifyAppState pack:com.wavelink.pulsemesh, act:com.wavelink.pulsemesh.MainActivity, pid:2695, state:1
+12-26 03:24:15.119   410   430 I libPerfService: [perfNotifyAppState] foreground:com.wavelink.pulsemesh, pid:2695
+12-26 03:24:15.127  1658 18481 I SLService2: [Monitor]2--------[com.wavelink.pulsemesh] t [com.wavelink.pulsemesh] f [com.wavelink.pulsemesh]
+12-26 03:24:15.129  1658  2269 I ProxCoverNoticeService: top activity name = com.wavelink.pulsemesh
+12-26 03:24:15.129  1658  2269 I ProxCoverNoticeService: onForegroundActivitiesChanged, pid = 2695, uid = 10226, pkg = com.wavelink.pulsemesh, foregroundActivities = true
+12-26 03:24:15.129  1658 18481 I SLService: xxxx = false, vvvv = 0, pa = com.wavelink.pulsemesh, LP = com.wavelink.pulsemesh, value = null
+12-26 03:24:15.129  1283  6356 E _V_LIB-Security-AppStatisticManager: addLruPkg pkgName = com.wavelink.pulsemesh
+12-26 03:24:15.131  1658 15822 I LocationDialogService: onForegroundActivitiesChanged name Process == com.wavelink.pulsemesh
+12-26 03:24:15.136   417   417 W Layer   : [Splash Screen com.wavelink.pulsemesh#0] opaque layer with plane alpha:0.23 cannot be handled by hwcomposer
+12-26 03:24:15.153   417   417 W Layer   : [Splash Screen com.wavelink.pulsemesh#0] opaque layer with plane alpha:1.00 cannot be handled by hwcomposer
+12-26 03:24:15.179  1733  2195 I WhiteListHelper: UpSlide|isPkgHidedInVisitorMode >>> pkg = com.wavelink.pulsemesh, mHideIconList = null
+12-26 03:24:15.395  1340  1340 I StatusBarColorController: SystemUI|onStatusBarBackgroundChanged:  componentName= ComponentInfo{com.wavelink.pulsemesh/Splash Screen com.wavelink.pulsemesh}, statusBarIconStyle = 1, statusBarBgColor = ff081426, mIsBgColorLight= false, mIsLightFlag= false, isLauncher= false, isKeyguardShowing= false
+12-26 03:24:15.397  2339  2352 I FloatingBallDiplomat: FloatingBall|appTransitionStarting >> packageName =com.wavelink.pulsemesh activityName = com.wavelink.pulsemesh.MainActivity
+12-26 03:24:15.398  1340  1340 I StatusBar/NavBarView: SystemUI|onNavigationBarBackgroundChanged >> componentName = ComponentInfo{com.wavelink.pulsemesh/Splash Screen com.wavelink.pulsemesh} color = ff081426 isInputMethodTop = false isRatioRestrictWindow = false forceShowNavFlag = false
+12-26 03:24:15.450  2695  2695 I DecorView: setWindowBackground mBackgroundPadding = Rect(0, 0 - 0, 0), mFramePadding = Rect(0, 0 - 0, 0), pkg = com.wavelink.pulsemesh
+12-26 03:24:15.802   884  3207 I WindowManager: Relayout Window{75c1071 u0 com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity}: oldVis=4 newVis=0 focusMayChange = true
+12-26 03:24:15.810   417   417 I BufferQueueConsumer: [com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity#0](this:0x7f3e284000,id:4149,api:0,p:-1,c:417) setConsumerName: com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity#0
+12-26 03:24:15.810   417   417 I BufferQueueConsumer: [com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity#0](this:0x7f3e284000,id:4149,api:0,p:-1,c:417) setDefaultBufferSize: width=720 height=1520
+12-26 03:24:15.813   417   417 I BufferQueueConsumer: [com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity:Inset#0](this:0x7f3e2d1800,id:4150,api:0,p:-1,c:417) setConsumerName: com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity:Inset#0
+12-26 03:24:15.814   417   417 I BufferQueueConsumer: [com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity:Inset#0](this:0x7f3e2d1800,id:4150,api:0,p:-1,c:417) setDefaultBufferSize: width=720 height=84
+12-26 03:24:15.815  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.vivo.weather/res/drawable-sw360dp-xhdpi/dynamic_weather_sun.png (No such file or directory)
+12-26 03:24:15.817   417   417 I BufferQueueConsumer: [com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity:Inset:Sub#0](this:0x7f3e3e1800,id:4151,api:0,p:-1,c:417) setConsumerName: com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity:Inset:Sub#0
+12-26 03:24:15.817   417   417 I BufferQueueConsumer: [com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity:Inset:Sub#0](this:0x7f3e3e1800,id:4151,api:0,p:-1,c:417) setDefaultBufferSize: width=1 height=1
+12-26 03:24:15.818  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.vivo.weather/res/drawable-sw360dp-xhdpi/dynamic_weather_degree.png (No such file or directory)
+12-26 03:24:15.820  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.vivo.weather/res/drawable-sw360dp-xhdpi/dynamic_weather_minus.png (No such file or directory)
+12-26 03:24:15.911   417   520 I BufferQueueProducer: [com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity#0](this:0x7f3e284000,id:4149,api:1,p:2695,c:417) connect(P): api=1 producer=(2695:com.wavelink.pulsemesh) producerControlledByApp=true
+12-26 03:24:15.997   417   520 I BufferQueueProducer: [com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity:Inset:Sub#0](this:0x7f3e3e1800,id:4151,api:2,p:2695,c:417) connect(P): api=2 producer=(2695:com.wavelink.pulsemesh) producerControlledByApp=true
+12-26 03:24:16.003   417   519 I BufferQueueProducer: [com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity:Inset#0](this:0x7f3e2d1800,id:4150,api:2,p:2695,c:417) connect(P): api=2 producer=(2695:com.wavelink.pulsemesh) producerControlledByApp=true
+12-26 03:24:16.006   884  1024 I ActivityManager: Displayed com.wavelink.pulsemesh/.MainActivity: +960ms
+12-26 03:24:16.053   417   417 W Layer   : [Splash Screen com.wavelink.pulsemesh#0] opaque layer with plane alpha:0.89 cannot be handled by hwcomposer
+12-26 03:24:16.068   417   417 W Layer   : [Splash Screen com.wavelink.pulsemesh#0] opaque layer with plane alpha:0.78 cannot be handled by hwcomposer
+12-26 03:24:16.084   417   417 W Layer   : [Splash Screen com.wavelink.pulsemesh#0] opaque layer with plane alpha:0.67 cannot be handled by hwcomposer
+12-26 03:24:16.093  1658  2949 I LocationDialogService: onForegroundActivitiesChanged name Process == com.wavelink.pulsemesh
+12-26 03:24:16.098  1658  2269 I ProxCoverNoticeService: top activity name = com.wavelink.pulsemesh
+12-26 03:24:16.103   417   417 W Layer   : [Splash Screen com.wavelink.pulsemesh#0] opaque layer with plane alpha:0.56 cannot be handled by hwcomposer
+12-26 03:24:16.118   417   417 W Layer   : [Splash Screen com.wavelink.pulsemesh#0] opaque layer with plane alpha:0.45 cannot be handled by hwcomposer
+12-26 03:24:16.134   417   417 W Layer   : [Splash Screen com.wavelink.pulsemesh#0] opaque layer with plane alpha:0.33 cannot be handled by hwcomposer
+12-26 03:24:16.151   417   417 W Layer   : [Splash Screen com.wavelink.pulsemesh#0] opaque layer with plane alpha:0.23 cannot be handled by hwcomposer
+12-26 03:24:16.167   417   417 W Layer   : [Splash Screen com.wavelink.pulsemesh#0] opaque layer with plane alpha:0.11 cannot be handled by hwcomposer
+12-26 03:24:16.184   417   417 W Layer   : [Splash Screen com.wavelink.pulsemesh#0] opaque layer with plane alpha:0.01 cannot be handled by hwcomposer
+12-26 03:24:16.202   417   451 I BufferQueueProducer: [Splash Screen com.wavelink.pulsemesh#0](this:0x7f3e258000,id:4146,api:2,p:884,c:417) disconnect(P): api 2
+12-26 03:24:16.203   417   520 I BufferQueueProducer: [Splash Screen com.wavelink.pulsemesh:Inset#0](this:0x7f3e269000,id:4147,api:2,p:884,c:417) disconnect(P): api 2
+12-26 03:24:16.203   417   451 I BufferQueueProducer: [Splash Screen com.wavelink.pulsemesh:Inset:Sub#0](this:0x7f3e279800,id:4148,api:2,p:884,c:417) disconnect(P): api 2
+12-26 03:24:16.217   417   417 I BufferQueueConsumer: [Splash Screen com.wavelink.pulsemesh#0](this:0x7f3e258000,id:4146,api:2,p:-1,c:-1) disconnect(C)
+12-26 03:24:16.217   417   417 I BufferQueueConsumer: [Splash Screen com.wavelink.pulsemesh:Inset#0](this:0x7f3e269000,id:4147,api:2,p:-1,c:-1) disconnect(C)
+12-26 03:24:16.217   417   417 I BufferQueueConsumer: [Splash Screen com.wavelink.pulsemesh:Inset:Sub#0](this:0x7f3e279800,id:4148,api:2,p:-1,c:-1) disconnect(C)
+12-26 03:24:16.218   417   417 I BufferQueue: [Splash Screen com.wavelink.pulsemesh#0](this:0x7f3e258000,id:4146,api:2,p:-1,c:-1) ~BufferQueueCore
+12-26 03:24:16.218   417   417 I BufferQueue: [Splash Screen com.wavelink.pulsemesh:Inset#0](this:0x7f3e269000,id:4147,api:2,p:-1,c:-1) ~BufferQueueCore
+12-26 03:24:16.222   417   417 I BufferQueue: [Splash Screen com.wavelink.pulsemesh:Inset:Sub#0](this:0x7f3e279800,id:4148,api:2,p:-1,c:-1) ~BufferQueueCore
+12-26 03:24:16.635  2740  2740 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 2740 (vendor.nxp.nxpn), pid 2740 (vendor.nxp.nxpn)
+12-26 03:24:18.765  1340  2754 I SecurityController: Exception: could not bind to KeyChainService
+12-26 03:24:20.437   417   520 I BufferQueueProducer: [com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity#0](this:0x7f3e284000,id:4149,api:1,p:2695,c:417) queueBuffer: fps=0.68 dur=4442.35 max=4177.02 min=43.71
+12-26 03:24:21.619   417   520 I BufferQueueProducer: [com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity#0](this:0x7f3e284000,id:4149,api:1,p:2695,c:417) queueBuffer: fps=5.08 dur=1181.61 max=738.00 min=4.60
+12-26 03:24:21.637  2766  2766 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 2766 (vendor.nxp.nxpn), pid 2766 (vendor.nxp.nxpn)
+12-26 03:24:26.636  2785  2785 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 2785 (vendor.nxp.nxpn), pid 2785 (vendor.nxp.nxpn)
+12-26 03:24:28.606  1759 26507 W HttpCallTransport: android.accounts.AuthenticatorException
+12-26 03:24:28.607  1759 26507 W DocumentsProviderAuthEr: android.accounts.AuthenticatorException
+12-26 03:24:30.700  1759 26506 W HttpCallTransport: android.accounts.AuthenticatorException
+12-26 03:24:30.700  1759 26506 W DocumentsProviderAuthEr: android.accounts.AuthenticatorException
+12-26 03:24:31.637  2800  2800 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 2800 (vendor.nxp.nxpn), pid 2800 (vendor.nxp.nxpn)
+12-26 03:24:36.638  2832  2832 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 2832 (vendor.nxp.nxpn), pid 2832 (vendor.nxp.nxpn)
+12-26 03:24:41.639  2842  2842 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 2842 (vendor.nxp.nxpn), pid 2842 (vendor.nxp.nxpn)
+12-26 03:24:46.640  2853  2853 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 2853 (vendor.nxp.nxpn), pid 2853 (vendor.nxp.nxpn)
+12-26 03:24:48.802  1340  2867 I SecurityController: Exception: could not bind to KeyChainService
+12-26 03:24:51.641  2871  2871 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 2871 (vendor.nxp.nxpn), pid 2871 (vendor.nxp.nxpn)
+12-26 03:24:56.643  2885  2885 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 2885 (vendor.nxp.nxpn), pid 2885 (vendor.nxp.nxpn)
+12-26 03:24:58.606  1759 15143 W HttpCallTransport: android.accounts.AuthenticatorException
+12-26 03:24:58.607  1759 15143 W DocumentsProviderAuthEr: android.accounts.AuthenticatorException
+12-26 03:24:58.646  1759 28787 W HttpCallTransport: android.accounts.AuthenticatorException
+12-26 03:24:58.646  1759 28787 W DocumentsProviderAuthEr: android.accounts.AuthenticatorException
+12-26 03:24:58.996  1759 26507 W HttpCallTransport: android.accounts.AuthenticatorException
+12-26 03:24:58.996  1759 26507 W DocumentsProviderAuthEr: android.accounts.AuthenticatorException
+12-26 03:25:00.051  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.android.BBKClock/res/drawable-sw360dp-xhdpi/clock_hour.png (No such file or directory)
+12-26 03:25:00.053  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.android.BBKClock/res/drawable-sw360dp-xhdpi/clock_minute.png (No such file or directory)
+12-26 03:25:00.054  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.android.BBKClock/res/drawable-sw360dp-xhdpi/clock_dial.png (No such file or directory)
+12-26 03:25:00.057  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.android.BBKClock/res/drawable-sw360dp-xhdpi/clock_dial_center.png (No such file or directory)
+12-26 03:25:00.709  1759 26506 W HttpCallTransport: android.accounts.AuthenticatorException
+12-26 03:25:00.709  1759 26506 W DocumentsProviderAuthEr: android.accounts.AuthenticatorException
+12-26 03:25:01.644  2896  2896 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 2896 (vendor.nxp.nxpn), pid 2896 (vendor.nxp.nxpn)
+12-26 03:25:06.644  2908  2908 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 2908 (vendor.nxp.nxpn), pid 2908 (vendor.nxp.nxpn)
+12-26 03:25:11.646  2917  2917 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 2917 (vendor.nxp.nxpn), pid 2917 (vendor.nxp.nxpn)
+12-26 03:25:16.646  2933  2933 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 2933 (vendor.nxp.nxpn), pid 2933 (vendor.nxp.nxpn)
+12-26 03:25:18.844  1340  2939 I SecurityController: Exception: could not bind to KeyChainService
+12-26 03:25:20.576   884  2862 I MediaFocusControl: requestAudioFocus() from uid/pid 10226/2695 clientId=android.media.AudioManager@bd7ce86N3.i@d73f347 callingPack=com.wavelink.pulsemesh req=2 flags=0x2 sdk=35
+12-26 03:25:20.600 13007 13042 I MediaPlayerService: setDataSource fd=26 (/data/app/com.wavelink.pulsemesh-JxWzuJ72ueR4JVsa4vHjvw==/base.apk), offset=24785736, length=4857033
+12-26 03:25:20.749   417   520 I BufferQueueProducer: [com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity#0](this:0x7f3e284000,id:4149,api:1,p:2695,c:417) queueBuffer: fps=0.05 dur=59130.38 max=58775.23 min=3.89
+12-26 03:25:20.819  1340  1340 W NotificationOpsManager: SystemUI|error at isNotificationBlockable: android.content.pm.PackageManager$NameNotFoundException: vivo.keyguard.music.notification
+12-26 03:25:20.980  1340  1340 W NotificationOpsManager: SystemUI|error at isNotificationBlockable: android.content.pm.PackageManager$NameNotFoundException: vivo.keyguard.music.notification
+12-26 03:25:21.088  1340  1340 W NotificationOpsManager: SystemUI|error at isNotificationBlockable: android.content.pm.PackageManager$NameNotFoundException: vivo.keyguard.music.notification
+12-26 03:25:21.175  1340  1340 W NotificationOpsManager: SystemUI|error at isNotificationBlockable: android.content.pm.PackageManager$NameNotFoundException: vivo.keyguard.music.notification
+12-26 03:25:21.240  1340  1340 W NotificationOpsManager: SystemUI|error at isNotificationBlockable: android.content.pm.PackageManager$NameNotFoundException: vivo.keyguard.music.notification
+12-26 03:25:21.387  2438  2438 W Bundle  : Attempt to cast generated internal exception:
+12-26 03:25:21.387  2438  2438 W Bundle  : java.lang.ClassCastException: java.lang.String cannot be cast to java.lang.Long
+12-26 03:25:21.390  1340  1340 W Bundle  : Attempt to cast generated internal exception:
+12-26 03:25:21.390  1340  1340 W Bundle  : java.lang.ClassCastException: java.lang.String cannot be cast to java.lang.Long
+12-26 03:25:21.412  2438  3639 W System.err: java.io.FileNotFoundException: /storage/emulated/0/i Music/Lyrics/140 - Vinka - My Baibe-Unknown artist.lrc (No such file or directory)
+12-26 03:25:21.648  2970  2970 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 2970 (vendor.nxp.nxpn), pid 2970 (vendor.nxp.nxpn)
+12-26 03:25:26.649  2981  2981 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 2981 (vendor.nxp.nxpn), pid 2981 (vendor.nxp.nxpn)
+12-26 03:25:26.676   884  1281 I MediaFocusControl: requestAudioFocus() from uid/pid 10226/2695 clientId=android.media.AudioManager@bd7ce86N3.i@d9c3c01 callingPack=com.wavelink.pulsemesh req=1 flags=0x2 sdk=35
+12-26 03:25:26.808   417   520 I BufferQueueProducer: [com.wavelink.pulsemesh/com.wavelink.pulsemesh.MainActivity#0](this:0x7f3e284000,id:4149,api:1,p:2695,c:417) queueBuffer: fps=0.50 dur=6059.13 max=5966.09 min=7.44
+12-26 03:25:27.965  2438  2438 W Bundle  : Attempt to cast generated internal exception:
+12-26 03:25:27.965  2438  2438 W Bundle  : java.lang.ClassCastException: java.lang.String cannot be cast to java.lang.Long
+12-26 03:25:27.969  1340  1340 W Bundle  : Attempt to cast generated internal exception:
+12-26 03:25:27.969  1340  1340 W Bundle  : java.lang.ClassCastException: java.lang.String cannot be cast to java.lang.Long
+12-26 03:25:27.996  2438  3639 W System.err: java.io.FileNotFoundException: /storage/emulated/0/i Music/Lyrics/140 - Vinka - My Baibe-Unknown artist.lrc (No such file or directory)
+12-26 03:25:28.685  1759 15143 W HttpCallTransport: android.accounts.AuthenticatorException
+12-26 03:25:28.685  1759 15143 W DocumentsProviderAuthEr: android.accounts.AuthenticatorException
+12-26 03:25:30.748  1759 26507 W HttpCallTransport: android.accounts.AuthenticatorException
+12-26 03:25:30.749  1759 26507 W DocumentsProviderAuthEr: android.accounts.AuthenticatorException
+12-26 03:25:31.649  3000  3000 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 3000 (vendor.nxp.nxpn), pid 3000 (vendor.nxp.nxpn)
+12-26 03:25:36.651  3034  3034 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 3034 (vendor.nxp.nxpn), pid 3034 (vendor.nxp.nxpn)
+12-26 03:25:41.651  3043  3043 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 3043 (vendor.nxp.nxpn), pid 3043 (vendor.nxp.nxpn)
+12-26 03:25:46.652  3053  3053 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 3053 (vendor.nxp.nxpn), pid 3053 (vendor.nxp.nxpn)
+12-26 03:25:48.887  1340  2939 I SecurityController: Exception: could not bind to KeyChainService
+12-26 03:25:51.653  3062  3062 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 3062 (vendor.nxp.nxpn), pid 3062 (vendor.nxp.nxpn)
+12-26 03:25:56.654  3073  3073 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 3073 (vendor.nxp.nxpn), pid 3073 (vendor.nxp.nxpn)
+12-26 03:25:58.689  1759 28787 W HttpCallTransport: android.accounts.AuthenticatorException
+12-26 03:25:58.690  1759 28787 W DocumentsProviderAuthEr: android.accounts.AuthenticatorException
+12-26 03:26:00.044  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.android.BBKClock/res/drawable-sw360dp-xhdpi/clock_hour.png (No such file or directory)
+12-26 03:26:00.045  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.android.BBKClock/res/drawable-sw360dp-xhdpi/clock_minute.png (No such file or directory)
+12-26 03:26:00.049  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.android.BBKClock/res/drawable-sw360dp-xhdpi/clock_dial.png (No such file or directory)
+12-26 03:26:00.051  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.android.BBKClock/res/drawable-sw360dp-xhdpi/clock_dial_center.png (No such file or directory)
+12-26 03:26:00.786  1759 26506 W HttpCallTransport: android.accounts.AuthenticatorException
+12-26 03:26:00.787  1759 26506 W DocumentsProviderAuthEr: android.accounts.AuthenticatorException
+12-26 03:26:01.655  3082  3082 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 3082 (vendor.nxp.nxpn), pid 3082 (vendor.nxp.nxpn)
+12-26 03:26:06.656  3094  3094 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 3094 (vendor.nxp.nxpn), pid 3094 (vendor.nxp.nxpn)
+12-26 03:26:11.411  3106  3106 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 3106 (vendor.nxp.nxpn), pid 3106 (vendor.nxp.nxpn)
+12-26 03:26:16.412  3116  3116 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 3116 (vendor.nxp.nxpn), pid 3116 (vendor.nxp.nxpn)
+12-26 03:26:18.646  1340  3123 I SecurityController: Exception: could not bind to KeyChainService
+12-26 03:26:21.413  3128  3128 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 3128 (vendor.nxp.nxpn), pid 3128 (vendor.nxp.nxpn)
+12-26 03:26:26.414  3138  3138 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 3138 (vendor.nxp.nxpn), pid 3138 (vendor.nxp.nxpn)
+12-26 03:26:28.415  1759 26507 W HttpCallTransport: android.accounts.AuthenticatorException
+12-26 03:26:28.415  1759 26507 W DocumentsProviderAuthEr: android.accounts.AuthenticatorException
+12-26 03:26:28.468  1759 26507 W HttpCallTransport: android.accounts.AuthenticatorException
+12-26 03:26:28.468  1759 26507 W DocumentsProviderAuthEr: android.accounts.AuthenticatorException
+12-26 03:26:28.776  1759 15143 W HttpCallTransport: android.accounts.AuthenticatorException
+12-26 03:26:28.776  1759 15143 W DocumentsProviderAuthEr: android.accounts.AuthenticatorException
+12-26 03:26:30.553  1759 26507 W HttpCallTransport: android.accounts.AuthenticatorException
+12-26 03:26:30.554  1759 26507 W DocumentsProviderAuthEr: android.accounts.AuthenticatorException
+12-26 03:26:31.414  3147  3147 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 3147 (vendor.nxp.nxpn), pid 3147 (vendor.nxp.nxpn)
+12-26 03:26:36.415  3157  3157 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 3157 (vendor.nxp.nxpn), pid 3157 (vendor.nxp.nxpn)
+12-26 03:26:41.417  3172  3172 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 3172 (vendor.nxp.nxpn), pid 3172 (vendor.nxp.nxpn)
+12-26 03:26:45.807  3198  3256 I Finsky:background: [14191] SettingNotFoundException for download_manager_max_bytes_over_mobile
+12-26 03:26:45.811  3198  3256 I Finsky:background: [14191] SettingNotFoundException for download_manager_recommended_max_bytes_over_mobile
+12-26 03:26:46.417  3274  3274 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 3274 (vendor.nxp.nxpn), pid 3274 (vendor.nxp.nxpn)
+12-26 03:26:48.691  1340  3280 I SecurityController: Exception: could not bind to KeyChainService
+12-26 03:26:49.388  3198  3282 I System.out: e:java.lang.ClassNotFoundException: com.mediatek.cta.CtaHttp
+12-26 03:26:49.455  3198  3282 I System.out: e:java.lang.ClassNotFoundException: com.mediatek.cta.CtaHttp
+12-26 03:26:50.606  3198  3282 I System.out: e:java.lang.ClassNotFoundException: com.mediatek.cta.CtaHttp
+12-26 03:26:50.979  3198  3311 I System.out: e:java.lang.ClassNotFoundException: com.mediatek.cta.CtaHttp
+12-26 03:26:51.037  3198  3311 I System.out: e:java.lang.ClassNotFoundException: com.mediatek.cta.CtaHttp
+12-26 03:26:51.366  3198  3282 I System.out: e:java.lang.ClassNotFoundException: com.mediatek.cta.CtaHttp
+12-26 03:26:51.419  3315  3315 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 3315 (vendor.nxp.nxpn), pid 3315 (vendor.nxp.nxpn)
+12-26 03:26:51.657  3198  3310 I System.out: e:java.lang.ClassNotFoundException: com.mediatek.cta.CtaHttp
+12-26 03:26:51.783  3198  3307 I System.out: e:java.lang.ClassNotFoundException: com.mediatek.cta.CtaHttp
+12-26 03:26:51.786  3198  3307 I System.out: e:java.lang.ClassNotFoundException: com.mediatek.cta.CtaHttp
+12-26 03:26:51.930  3198  3292 I System.out: e:java.lang.ClassNotFoundException: com.mediatek.cta.CtaHttp
+12-26 03:26:51.933  3198  3292 I System.out: e:java.lang.ClassNotFoundException: com.mediatek.cta.CtaHttp
+12-26 03:26:52.103  3198  3311 I System.out: e:java.lang.ClassNotFoundException: com.mediatek.cta.CtaHttp
+12-26 03:26:52.106  3198  3311 I System.out: e:java.lang.ClassNotFoundException: com.mediatek.cta.CtaHttp
+12-26 03:26:56.420  3333  3333 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 3333 (vendor.nxp.nxpn), pid 3333 (vendor.nxp.nxpn)
+12-26 03:26:56.990  6135  3342 I System.out: e:java.lang.ClassNotFoundException: com.mediatek.cta.CtaHttp
+12-26 03:26:57.053  6135  3342 I System.out: e:java.lang.ClassNotFoundException: com.mediatek.cta.CtaHttp
+12-26 03:26:58.489  1759 26507 W HttpCallTransport: android.accounts.AuthenticatorException
+12-26 03:26:58.489  1759 26507 W DocumentsProviderAuthEr: android.accounts.AuthenticatorException
+12-26 03:26:59.806  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.android.BBKClock/res/drawable-sw360dp-xhdpi/clock_hour.png (No such file or directory)
+12-26 03:26:59.808  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.android.BBKClock/res/drawable-sw360dp-xhdpi/clock_minute.png (No such file or directory)
+12-26 03:26:59.809  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.android.BBKClock/res/drawable-sw360dp-xhdpi/clock_dial.png (No such file or directory)
+12-26 03:26:59.811  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.android.BBKClock/res/drawable-sw360dp-xhdpi/clock_dial_center.png (No such file or directory)
+12-26 03:27:00.590  1759 26507 W HttpCallTransport: android.accounts.AuthenticatorException
+12-26 03:27:00.591  1759 26507 W DocumentsProviderAuthEr: android.accounts.AuthenticatorException
+12-26 03:27:01.421  3353  3353 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 3353 (vendor.nxp.nxpn), pid 3353 (vendor.nxp.nxpn)
+12-26 03:27:04.805  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.android.BBKClock/res/drawable-sw360dp-xhdpi/clock_hour.png (No such file or directory)
+12-26 03:27:04.806  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.android.BBKClock/res/drawable-sw360dp-xhdpi/clock_minute.png (No such file or directory)
+12-26 03:27:04.808  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.android.BBKClock/res/drawable-sw360dp-xhdpi/clock_dial.png (No such file or directory)
+12-26 03:27:04.810  2438  2467 E BitmapFactory: Unable to decode stream: java.io.FileNotFoundException: /oem/etc/theme/icons/dynamic_icon/com.android.BBKClock/res/drawable-sw360dp-xhdpi/clock_dial_center.png (No such file or directory)
+12-26 03:27:06.422  3369  3369 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 3369 (vendor.nxp.nxpn), pid 3369 (vendor.nxp.nxpn)
+12-26 03:27:11.409  3380  3380 W System.err: java.io.FileNotFoundException: /sys/block/mmcblk0/device/cid (Permission denied)
+12-26 03:27:11.414  3380  3380 W System.err: java.io.FileNotFoundException: /sys/ufs/ufsid (No such file or directory)
+12-26 03:27:11.424  3400  3400 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 3400 (vendor.nxp.nxpn), pid 3400 (vendor.nxp.nxpn)
+12-26 03:27:11.474  3380  3380 W System.err: java.io.FileNotFoundException: /sys/block/mmcblk0/device/cid (Permission denied)
+12-26 03:27:11.476  3380  3380 W System.err: java.io.FileNotFoundException: /sys/ufs/ufsid (No such file or directory)
+12-26 03:27:11.513  3380  3397 W System.err: java.io.FileNotFoundException: /sys/block/mmcblk0/device/cid (Permission denied)
+12-26 03:27:11.515  3380  3397 W System.err: java.io.FileNotFoundException: /sys/ufs/ufsid (No such file or directory)
+12-26 03:27:16.424  3443  3443 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 3443 (vendor.nxp.nxpn), pid 3443 (vendor.nxp.nxpn)
+12-26 03:27:18.735  1340  3449 I SecurityController: Exception: could not bind to KeyChainService
+12-26 03:27:21.426  3451  3451 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 3451 (vendor.nxp.nxpn), pid 3451 (vendor.nxp.nxpn)
+12-26 03:27:26.427  3466  3466 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 3466 (vendor.nxp.nxpn), pid 3466 (vendor.nxp.nxpn)
+12-26 03:27:28.527  1759 26507 W HttpCallTransport: android.accounts.AuthenticatorException
+12-26 03:27:28.527  1759 26507 W DocumentsProviderAuthEr: android.accounts.AuthenticatorException
+12-26 03:27:30.628  1759 15143 W HttpCallTransport: android.accounts.AuthenticatorException
+12-26 03:27:30.628  1759 15143 W DocumentsProviderAuthEr: android.accounts.AuthenticatorException
+12-26 03:27:31.428  3473  3473 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 3473 (vendor.nxp.nxpn), pid 3473 (vendor.nxp.nxpn)
+
+C:\Users\JOES TECH\Desktop\Pulsemesh-PC-Test>
