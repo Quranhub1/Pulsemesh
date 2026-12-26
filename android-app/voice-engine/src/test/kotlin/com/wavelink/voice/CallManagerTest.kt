@@ -368,6 +368,84 @@ class CallManagerTest {
         }
     }
 
+    @Test
+    fun incomingAcceptanceIsDeliveredBeforeMediaInitializationFailure() {
+        val (callerIdentity, calleeIdentity) = keys()
+        val callerFingerprint = AuthenticatedPeerHandshake.fingerprint(callerIdentity.public)
+        val calleeFingerprint = AuthenticatedPeerHandshake.fingerprint(calleeIdentity.public)
+        val calleeSignalPort = freePort()
+        val callerSignalPort = freePort()
+        val callerConnected = CountDownLatch(1)
+        val callerEnded = CountDownLatch(1)
+        val calleeEnded = CountDownLatch(1)
+        val calleeError = AtomicReference<Exception?>()
+        val callerEndedReason = AtomicReference<String?>()
+
+        lateinit var calleeManager: CallManager
+        calleeManager = CallManager(
+            localShortId = 200,
+            signalPort = calleeSignalPort,
+            identityPrivateKey = calleeIdentity.private,
+            identityPublicKey = calleeIdentity.public,
+            trustedFingerprintForClient = { callerFingerprint },
+            createVoiceCall = { _, _, _, _, _, _, _ ->
+                throw IllegalStateException("simulated microphone initialization failure")
+            },
+            onState = { state -> if (state is CallState.Ended) calleeEnded.countDown() },
+            onIncoming = { incoming -> calleeManager.acceptIncoming(incoming, 48111) },
+            onError = { calleeError.set(it) }
+        )
+        val callerManager = CallManager(
+            localShortId = 100,
+            signalPort = callerSignalPort,
+            identityPrivateKey = callerIdentity.private,
+            identityPublicKey = callerIdentity.public,
+            trustedFingerprintForClient = { calleeFingerprint },
+            createVoiceCall = { _, _, _, _, _, _, _ ->
+                object : VoiceCallHandle { override fun stop() {} }
+            },
+            onState = { state ->
+                when (state) {
+                    is CallState.Connected -> callerConnected.countDown()
+                    is CallState.Ended -> {
+                        callerEndedReason.set(state.reason)
+                        callerEnded.countDown()
+                    }
+                    else -> Unit
+                }
+            },
+            onIncoming = {},
+            onError = {}
+        )
+
+        try {
+            calleeManager.start()
+            callerManager.start()
+            assertTrue(callerManager.callPeer(
+                peerHost = "127.0.0.1",
+                peerShortId = 200,
+                peerSignalPort = calleeSignalPort,
+                expectedFingerprint = calleeFingerprint,
+                callerIp = "",
+                udpPort = 48111,
+                codecId = 1,
+                sampleRateHz = 16_000,
+                timeoutMs = 5_000L
+            ))
+            assertTrue("Caller never received ACCEPT", callerConnected.await(5, TimeUnit.SECONDS))
+            assertTrue("Callee did not end after media initialization failed", calleeEnded.await(5, TimeUnit.SECONDS))
+            assertTrue("Caller did not receive BYE after media initialization failed", callerEnded.await(5, TimeUnit.SECONDS))
+            assertTrue(
+                "Caller did not receive a clean media-failure termination",
+                callerEndedReason.get() == "call ended" || callerEndedReason.get() == "call ended"
+            )
+            assertEquals("simulated microphone initialization failure", calleeError.get()?.message)
+        } finally {
+            callerManager.close()
+            calleeManager.close()
+        }
+    }
+
     private class FakeVoiceHandle(
         private val started: CountDownLatch,
         private val stopped: CountDownLatch
