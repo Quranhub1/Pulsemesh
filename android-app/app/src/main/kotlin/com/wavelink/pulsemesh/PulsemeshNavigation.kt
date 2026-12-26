@@ -168,7 +168,7 @@ fun PulsemeshNavigation(
     onStartShakePairing: () -> Unit, shakePairingArmed: Boolean, shakePairingStatus: String,
     wifiStatus: String, wifiGroupOwnerAddress: String,
     isWifiGroupOwner: Boolean, callStatus: String, callActive: Boolean, speakerphone: Boolean, callVolumePercent: Int, onToggleSpeakerphone: () -> Unit, onCallVolumeChange: (Int) -> Unit, callQualityStatus: String, incomingCall: com.wavelink.voice.IncomingCall?, callHistory: List<CallHistoryEntry>, onEndCall: () -> Unit,
-    transferStatus: String, transferItems: List<TransferSession.FileProgress>, onCancelTransfer: (String) -> Unit, receivedCount: Int, receiverActive: Boolean,
+    transferStatus: String, transferItems: List<TransferSession.FileProgress>, onCancelTransfer: (String) -> Unit, onRetryTransfer: (String) -> Unit, receivedCount: Int, receiverActive: Boolean,
     wifiPeers: List<android.net.wifi.p2p.WifiP2pDevice>, selectedCallPeerAddress: String, selectedCallPeerName: String,
     callPeers: List<DiscoveredCallPeer>, selectedCallPeerFingerprint: String, onSelectDiscoveredCallPeer: (String) -> Unit,
     discoveredPeers: List<PulsemeshPeerUiItem>,
@@ -655,6 +655,8 @@ fun PulsemeshNavigation(
                                             if (item.error != null) Text(item.error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                                             if (item.status in setOf("Queued", "Connecting", "Transferring")) {
                                                 TextButton(onClick = { onCancelTransfer(item.id) }) { Text("Cancel transfer") }
+                                            } else if (item.status in setOf("Cancelled", "Failed")) {
+                                                TextButton(onClick = { onRetryTransfer(item.id) }) { Text("Resume / retry") }
                                             }
                                         }
                                     }
