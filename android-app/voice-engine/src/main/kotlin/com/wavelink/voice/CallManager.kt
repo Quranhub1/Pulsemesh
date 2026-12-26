@@ -1,6 +1,7 @@
 package com.wavelink.voice
 
 import com.wavelink.security.EphemeralSecureSession
+import android.util.Log
 import java.io.Closeable
 import java.net.ServerSocket
 import java.net.SocketTimeoutException
@@ -72,7 +73,7 @@ class CallManager(
     private data class ActiveCall(
         val callId: UUID,
         val channel: SecureSignalChannel,
-        val handle: VoiceCallHandle,
+        @Volatile var handle: VoiceCallHandle?,
         val peerShortId: Int,
         val peerHost: String,
         val outgoing: Boolean
@@ -277,27 +278,22 @@ class CallManager(
             declineIncoming(call, "already in a call")
             return false
         }
-        val handle = createVoiceCall(
-            call.senderIp,
-            call.senderShortId,
-            call.channel.session(),
-            udpPort,
-            call.codecId,
-            call.sampleRateHz,
-            ::onVoiceError
-        ) ?: run {
-            declineIncoming(call, "voice unavailable")
-            return false
-        }
+
+        // Commit acceptance before touching microphone/audio hardware. AudioRecord or an OEM
+        // AudioManager failure must not make the remote caller interpret a valid answer as a
+        // mysteriously closed signaling socket.
         val activeCall = ActiveCall(
             callId = call.callId,
             channel = call.channel,
-            handle = handle,
+            handle = null,
             peerShortId = call.senderShortId,
             peerHost = call.senderIp,
             outgoing = false
         )
-        active.set(activeCall)
+        if (!active.compareAndSet(null, activeCall)) {
+            declineIncoming(call, "already in a call")
+            return false
+        }
 
         val accept = CallSignal(
             type = CallSignalType.ACCEPT,
@@ -311,16 +307,49 @@ class CallManager(
             createdAtMs = System.currentTimeMillis()
         )
         if (!sendSafely(call.channel, accept)) {
+            Log.e(TAG, "ACCEPT transmission failed for call ${call.callId}")
             endIt(activeCall, "accept signal could not be delivered")
             return false
         }
+        Log.i(TAG, "ACCEPT transmitted for call ${call.callId}; initializing voice media")
         onState(CallState.Connected(call.callId, call.senderShortId, call.senderIp))
+
+        val handle = try {
+            createVoiceCall(
+                call.senderIp,
+                call.senderShortId,
+                call.channel.session(),
+                udpPort,
+                call.codecId,
+                call.sampleRateHz,
+                ::onVoiceError
+            )
+        } catch (error: Exception) {
+            Log.e(TAG, "Voice media initialization threw for call ${call.callId}", error)
+            onVoiceError(error)
+            null
+        }
+        if (handle == null) {
+            // onVoiceError normally sends BYE and ends the call. Keep this fallback for factories
+            // that return null without reporting a concrete exception.
+            if (active.get() === activeCall) {
+                sendBye(activeCall)
+                endIt(activeCall, "voice media initialization failed")
+            }
+            return false
+        }
+        if (active.get() !== activeCall) {
+            runCatching { handle.stop() }
+            return false
+        }
+        activeCall.handle = handle
 
         Thread {
             while (running.get() && active.get() === activeCall) {
                 val signal = try {
                     call.channel.receive()
-                } catch (_: Exception) {
+                } catch (error: Exception) {
+                    Log.w(TAG, "Signaling receive failed for call ${call.callId}: ${error.message}", error)
                     break
                 }
                 if (signal == null || signal.type == CallSignalType.BYE || signal.callId != call.callId) break
@@ -328,9 +357,30 @@ class CallManager(
             endIt(activeCall, "call ended")
         }.apply {
             isDaemon = true
+            name = "pulsemesh-call-incoming"
             start()
         }
         return true
+    }
+
+    private fun sendBye(call: ActiveCall) {
+        runCatching {
+            call.channel.send(
+                CallSignal(
+                    type = CallSignalType.BYE,
+                    callId = call.callId,
+                    senderShortId = localShortId,
+                    recipientShortId = call.peerShortId,
+                    senderIp = "",
+                    senderUdpPort = 0,
+                    codecId = 0,
+                    sampleRateHz = 0,
+                    createdAtMs = System.currentTimeMillis()
+                )
+            )
+        }.onFailure { error ->
+            Log.w(TAG, "Could not send BYE for call ${call.callId}: ${error.message}", error)
+        }
     }
 
     fun declineIncoming(call: IncomingCall, reason: String = "declined") {
@@ -457,7 +507,11 @@ class CallManager(
     }
 
     private fun onVoiceError(error: Exception) {
-        active.get()?.let { endIt(it, "voice error: ${error.message ?: error.javaClass.simpleName}") }
+        Log.e(TAG, "Voice engine failed: ${error.message ?: error.javaClass.simpleName}", error)
+        active.get()?.let {
+            sendBye(it)
+            endIt(it, "voice error: ${error.message ?: error.javaClass.simpleName}")
+        }
         onError(error)
     }
 
@@ -471,13 +525,14 @@ class CallManager(
 
     private fun endIt(call: ActiveCall, reason: String) {
         if (active.compareAndSet(call, null)) {
-            runCatching { call.handle.stop() }
+            runCatching { call.handle?.stop() }
             runCatching { call.channel.close() }
             onState(CallState.Ended(call.callId, reason))
         }
     }
 
     companion object {
+        private const val TAG = "PulsemeshCallManager"
         private const val INCOMING_INVITE_TIMEOUT_MS = 5_000
     }
 }
