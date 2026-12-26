@@ -330,7 +330,7 @@ public final class PulsemeshCallPeer {
             UUID id=new UUID(b.getLong(),b.getLong());
             int sender=b.getInt(), recipient=b.getInt();
             int ipLength=b.getShort()&0xffff;
-            if(ipLength>1024 || b.remaining()<ipLength+24) throw new IOException("Invalid signal IP field");
+            if(ipLength>1024 || b.remaining()<ipLength+20) throw new IOException("Invalid signal IP field");
             byte[] ip=new byte[ipLength]; b.get(ip);
             int udp=b.getInt(), codec=b.getInt(), rate=b.getInt(); b.getLong();
             if(b.hasRemaining()) throw new IOException("Trailing signal bytes");
