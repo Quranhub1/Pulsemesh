@@ -27,7 +27,7 @@ class MeshMessageKeyStore(context: Context) {
                 return Base64.encodeToString(recovered, Base64.NO_WRAP)
             }
         }
-        val key = ByteArray(KEY_BYTES).also(SecureRandom()::nextBytes)
+        val key = ByteArray(KEY_BYTES).also { SecureRandom().nextBytes(it) }
         save(key)
         return Base64.encodeToString(key, Base64.NO_WRAP)
     }
