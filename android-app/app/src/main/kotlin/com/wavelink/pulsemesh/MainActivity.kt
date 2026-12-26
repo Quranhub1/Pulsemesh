@@ -398,13 +398,6 @@ class MainActivity : ComponentActivity() {
               getSharedPreferences("pulsemesh_settings", MODE_PRIVATE).edit().putString("theme_mode", mode).apply()
             }
           },
-          themeMode = themeMode,
-          onThemeModeChange = { mode ->
-            if (mode in setOf("system", "light", "dark")) {
-              themeMode = mode
-              getSharedPreferences("pulsemesh_settings", MODE_PRIVATE).edit().putString("theme_mode", mode).apply()
-            }
-          },
           onSelectCallPeer = { device ->
             selectedCallPeerAddress = device.deviceAddress
             selectedCallPeerName = device.deviceName.ifBlank { device.deviceAddress }
