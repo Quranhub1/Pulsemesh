@@ -176,7 +176,7 @@ fun PulsemeshNavigation(
     trustedLabelInput: String, trustedFingerprintInput: String, relayRunning: Boolean,
     relayStatus: String, relayCacheMb: Double, relayMetrics: String, relayPeers: List<RelayPeer>,
     relayPeerInput: String, portalRunning: Boolean, portalAddress: String, wifiPairingQr: String, onHostWifiDirect: () -> Unit, onScanPortal: () -> Unit,
-    messageKeyInput: String, messageInput: String,
+    messageKeyInput: String, messageInput: String, receivedMessages: List<ReceivedMessage>,
     onDiscover: () -> Unit, onDiscoverWifi: () -> Unit,
     onConnectWifi: (android.net.wifi.p2p.WifiP2pDevice) -> Unit,
     onDeviceNameChange: (String) -> Unit, onSaveDeviceName: () -> Unit,
@@ -737,6 +737,28 @@ fun PulsemeshNavigation(
                                     modifier = Modifier.fillMaxWidth())
                                 Button(onBroadcast, Modifier.fillMaxWidth(), enabled = relayRunning && messageInput.isNotBlank()) {
                                     Text("Broadcast encrypted message")
+                                }
+                                Divider()
+                                Text("MESSAGE HISTORY • ${receivedMessages.size}", style = MaterialTheme.typography.titleMedium)
+                                if (receivedMessages.isEmpty()) {
+                                    Text("No received messages saved on this device yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                } else {
+                                    receivedMessages.take(100).forEach { message ->
+                                        Card(Modifier.fillMaxWidth()) {
+                                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                Text(message.text, style = MaterialTheme.typography.bodyLarge)
+                                                Text(
+                                                    "From peer %08X • %s".format(
+                                                        Locale.US,
+                                                        message.senderShortId,
+                                                        java.text.DateFormat.getDateTimeInstance().format(java.util.Date(message.receivedAtMs))
+                                                    ),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                             "settings" -> {
