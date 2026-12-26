@@ -16,6 +16,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -63,6 +65,7 @@ object TransferSession {
     private var appContext: Context? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sendJobs = ConcurrentHashMap<String, Job>()
+    private val activeSendTransfers = ConcurrentHashMap<String, SecureChunkedFileTransfer>()
     private data class PendingSend(
         val context: Context,
         val file: File,
@@ -221,8 +224,12 @@ object TransferSession {
                         val advertisedPort = peerPort.takeIf {
                             peerAddress == host && peerFingerprint.equals(fingerprint, ignoreCase = true)
                         } ?: PORT
-                        SecureChunkedFileTransfer(transferBudget = transferBudget).use { transfer ->
-                            transfer.sendFileAuthenticated(
+                        val transfer = SecureChunkedFileTransfer(transferBudget = transferBudget)
+                        activeSendTransfers[entry.id] = transfer
+                        try {
+                            currentCoroutineContext().ensureActive()
+                            transfer.use {
+                                transfer.sendFileAuthenticated(
                                 host = host,
                                 port = advertisedPort,
                                 file = file,
@@ -256,7 +263,10 @@ object TransferSession {
                                 bytes = file.length().coerceAtLeast(1L),
                                 durationMs = ((completedAt - transferStartedAt).coerceAtLeast(1L) / 1_000_000L).coerceAtLeast(1L)
                             )
-                            AdaptiveTransportRuntime.choose(TransferIntent.FILE)
+                                AdaptiveTransportRuntime.choose(TransferIntent.FILE)
+                            }
+                        } finally {
+                            activeSendTransfers.remove(entry.id, transfer)
                         }
                         updateFile(entry.id) {
                             it.copy(sentBytes = it.totalBytes, status = "Completed", bytesPerSecond = 0L)
@@ -356,6 +366,7 @@ object TransferSession {
             }
             return
         }
+        activeSendTransfers[id]?.cancelActiveSend()
         job.cancel(kotlinx.coroutines.CancellationException("Cancelled by user"))
     }
 
