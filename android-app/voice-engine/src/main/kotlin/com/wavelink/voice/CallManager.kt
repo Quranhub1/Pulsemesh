@@ -446,7 +446,8 @@ class CallManager(
             } catch (error: Exception) {
                 LOGGER.log(Level.WARNING, "Secure signaling handshake failed for $clientIp", error)
                 null
-            } ?: run {
+            }
+            if (channel == null) {
                 LOGGER.warning("Secure signaling handshake rejected or timed out for $clientIp")
                 continue
             }
