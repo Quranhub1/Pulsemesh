@@ -187,7 +187,7 @@ fun PulsemeshNavigation(
     onToggleRelay: () -> Unit, onRelayPeerChange: (String) -> Unit, onAddRelayPeer: () -> Unit,
     onRemoveRelayPeer: (RelayPeer) -> Unit, onMessageKeyChange: (String) -> Unit,
     onCopyMessageKey: () -> Unit, onCopyIdentityFingerprint: () -> Unit,
-    onMessageChange: (String) -> Unit, onBroadcast: () -> Unit, onSelectCallPeer: (android.net.wifi.p2p.WifiP2pDevice) -> Unit, onCall: () -> Unit,
+    onMessageChange: (String) -> Unit, onBroadcast: () -> Unit, themeMode: String, onThemeModeChange: (String) -> Unit, onSelectCallPeer: (android.net.wifi.p2p.WifiP2pDevice) -> Unit, onCall: () -> Unit,
     onAcceptCall: (com.wavelink.voice.IncomingCall) -> Unit,
     onDeclineCall: (com.wavelink.voice.IncomingCall) -> Unit
 ) {
@@ -719,6 +719,14 @@ fun PulsemeshNavigation(
                                 }
                             }
                             "settings" -> {
+                                Text("Appearance", style = MaterialTheme.typography.titleMedium)
+                                Text("Choose how Pulsemesh follows your device theme.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf("system" to "System", "light" to "Light", "dark" to "Dark").forEach { (mode, label) ->
+                                        if (themeMode == mode) Button(onClick = { onThemeModeChange(mode) }, modifier = Modifier.weight(1f)) { Text(label) }
+                                        else OutlinedButton(onClick = { onThemeModeChange(mode) }, modifier = Modifier.weight(1f)) { Text(label) }
+                                    }
+                                }
                                 Text("Device name", style = MaterialTheme.typography.titleMedium)
                                 OutlinedTextField(value = deviceName, onValueChange = onDeviceNameChange, label = { Text("Name visible to nearby devices") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                                 Button(onSaveDeviceName, Modifier.fillMaxWidth(), enabled = deviceName.isNotBlank()) { Text("Save device name") }
