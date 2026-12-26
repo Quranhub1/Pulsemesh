@@ -64,6 +64,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.size
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import android.webkit.MimeTypeMap
 import androidx.lifecycle.lifecycleScope
 import com.wavelink.discovery.BlePeerAdvertiser
 import com.wavelink.discovery.BlePeerScanner
@@ -129,6 +131,7 @@ class MainActivity : ComponentActivity() {
   // All received and locally shared files live in one dedicated app-internal folder.
   // This is private to Pulsemesh (not the public Downloads directory).
   private val sharedDirectory by lazy { File(filesDir, "Pulsemesh").apply { mkdirs() } }
+  private var localSharedFiles by mutableStateOf<List<File>>(emptyList())
   private val sharedFileCipher by lazy { AndroidKeystoreSharedFileCipher() }
   // Bind to all interfaces: the first IPv4 address can change when Wi-Fi/Wi-Fi Direct
   // comes up after this Activity is created. The portal is local-network-only and bearer-token
@@ -204,6 +207,7 @@ class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     themeMode = getSharedPreferences("pulsemesh_settings", MODE_PRIVATE).getString("theme_mode", "system") ?: "system"
+    refreshLocalSharedFiles()
     messageKeyInput = runCatching { MeshMessageKeyStore(this).getOrCreateBase64() }
       .getOrElse { status = "Message key could not be loaded: ${it.message ?: it.javaClass.simpleName}"; "" }
     relayPeers.addAll(relayPeerStore.load())
@@ -384,6 +388,10 @@ class MainActivity : ComponentActivity() {
           onCopyIdentityFingerprint = { copyToClipboard("Pulsemesh device fingerprint", identityFingerprint) },
           onMessageChange = { messageInput = it },
           onBroadcast = { sendBroadcastMessage() },
+          localSharedFiles = localSharedFiles,
+          onRefreshLocalFiles = { refreshLocalSharedFiles() },
+          onOpenLocalFile = { openLocalSharedFile(it) },
+          onDeleteLocalFile = { deleteLocalSharedFile(it) },
           themeMode = themeMode,
           onThemeModeChange = { mode ->
             if (mode in setOf("system", "light", "dark")) {
@@ -1949,6 +1957,50 @@ class MainActivity : ComponentActivity() {
       }
     }
   }
+  private fun refreshLocalSharedFiles() {
+    localSharedFiles = sharedDirectory.listFiles()
+      ?.filter { it.isFile && !it.name.endsWith(".encrypting") && !it.name.endsWith(".plain") }
+      ?.sortedByDescending { it.lastModified() }
+      ?: emptyList()
+  }
+
+  private fun deleteLocalSharedFile(file: File) {
+    if (file.parentFile != sharedDirectory || !file.isFile) return
+    val deleted = runCatching { file.delete() }.getOrDefault(false)
+    refreshLocalSharedFiles()
+    status = if (deleted) "Deleted ${file.name}" else "Could not delete ${file.name}"
+    refreshAdvertisement()
+  }
+
+  private fun openLocalSharedFile(file: File) {
+    if (file.parentFile != sharedDirectory || !file.isFile) {
+      status = "File is no longer available"
+      refreshLocalSharedFiles()
+      return
+    }
+    lifecycleScope.launch {
+      val result = runCatching {
+        val openDirectory = File(cacheDir, "pulsemesh-open").apply { mkdirs() }
+        val safeName = file.name.replace(Regex("[^A-Za-z0-9._ -]"), "_")
+        val plain = File(openDirectory, safeName)
+        file.inputStream().use { input ->
+          plain.outputStream().use { output ->
+            sharedFileCipher.decrypt(input, output, file.name.toByteArray())
+          }
+        }
+        val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", plain)
+        val mime = MimeTypeMap.getSingleton()
+          .getMimeTypeFromExtension(plain.extension.lowercase()) ?: "*/*"
+        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime)
+          .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        startActivity(intent)
+      }
+      result.onFailure { error ->
+        status = "Could not open ${file.name}: ${error.message ?: error.javaClass.simpleName}"
+      }
+    }
+  }
+
   private fun queryDisplayName(uri: Uri): String? {
     var cursor: Cursor? = null
     return try {
