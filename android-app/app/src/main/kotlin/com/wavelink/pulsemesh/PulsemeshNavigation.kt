@@ -562,6 +562,7 @@ fun PulsemeshNavigation(
                             "sharing" -> {
                                 Text("MY FILES", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                 Text("Files are encrypted at rest in the Pulsemesh private share folder. Open decrypts a temporary copy for the selected Android app.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Button(onPickFiles, Modifier.fillMaxWidth()) { Text("Import files into Pulsemesh") }
                                 OutlinedButton(onRefreshLocalFiles, Modifier.fillMaxWidth()) { Text("Refresh local files") }
                                 if (localSharedFiles.isEmpty()) Text("No files stored in Pulsemesh yet.")
                                 localSharedFiles.forEach { file ->
