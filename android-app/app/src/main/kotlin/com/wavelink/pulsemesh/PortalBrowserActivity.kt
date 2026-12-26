@@ -56,6 +56,19 @@ class PortalBrowserActivity : Activity() {
             mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
         }
         webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(
+                view: WebView?,
+                request: android.webkit.WebResourceRequest?
+            ): Boolean {
+                val target = request?.url ?: return true
+                val origin = android.net.Uri.parse(url)
+                // Keep the bearer-token portal inside its original local origin. Do not let
+                // portal links redirect the embedded browser to unrelated hosts or schemes.
+                return target.scheme != "http" ||
+                    !target.host.equals(origin.host, ignoreCase = true) ||
+                    target.port != origin.port
+            }
+
             override fun onPageFinished(view: WebView?, loadedUrl: String?) {
                 heading.text = "PULSEMESH  •  ${view?.title?.take(48) ?: "LOCAL PORTAL"}"
             }
