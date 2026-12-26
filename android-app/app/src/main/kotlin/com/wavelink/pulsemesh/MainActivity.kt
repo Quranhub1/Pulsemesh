@@ -314,6 +314,7 @@ class MainActivity : ComponentActivity() {
           },
           transferItems = transferUi.files,
           onCancelTransfer = { TransferSession.cancelTransfer(it) },
+          onRetryTransfer = { TransferSession.retryTransfer(it) },
           receivedCount = transferUi.received,
           receiverActive = receiverActive,
           wifiPeers = wifiPeers.toList(),
