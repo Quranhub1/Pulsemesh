@@ -249,12 +249,15 @@ object TransferSession {
                         }
                     }
                 } catch (error: Exception) {
-                    AdaptiveTransportRuntime.recordFailure(MeshTransport.LOCAL_WIFI)
-                    AdaptiveTransportRuntime.choose(TransferIntent.FILE)
+                    val cancelled = error is kotlinx.coroutines.CancellationException
+                    if (!cancelled) {
+                        AdaptiveTransportRuntime.recordFailure(MeshTransport.LOCAL_WIFI)
+                        AdaptiveTransportRuntime.choose(TransferIntent.FILE)
+                    }
                     updateFile(entry.id) {
                         it.copy(
-                            status = "Failed",
-                            error = error.message ?: error.javaClass.simpleName,
+                            status = if (cancelled) "Cancelled" else "Failed",
+                            error = if (cancelled) null else error.message ?: error.javaClass.simpleName,
                             bytesPerSecond = 0L
                         )
                     }
@@ -303,6 +306,19 @@ object TransferSession {
         fingerprint: String,
         cipher: SharedFileCipher
     ) = sendFiles(context, listOf(file), host, fingerprint, cipher)
+
+    /** Cancel one queued or active outgoing transfer without stopping other files. */
+    fun cancelTransfer(id: String) {
+        val job = sendJobs[id]
+        if (job == null) {
+            updateFile(id) { item ->
+                if (item.status == "Queued") item.copy(status = "Cancelled", error = null)
+                else item
+            }
+            return
+        }
+        job.cancel(kotlinx.coroutines.CancellationException("Cancelled by user"))
+    }
 
     private fun updateFile(id: String, transform: (FileProgress) -> FileProgress) {
         _state.update { current ->
