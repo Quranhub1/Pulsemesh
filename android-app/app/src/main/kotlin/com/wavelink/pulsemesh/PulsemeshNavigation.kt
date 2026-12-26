@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import kotlinx.coroutines.delay
 import androidx.compose.ui.unit.dp
 import java.util.Locale
+import java.io.File
 import kotlin.math.absoluteValue
 import kotlin.math.cos
 import kotlin.math.sin
@@ -187,7 +188,7 @@ fun PulsemeshNavigation(
     onToggleRelay: () -> Unit, onRelayPeerChange: (String) -> Unit, onAddRelayPeer: () -> Unit,
     onRemoveRelayPeer: (RelayPeer) -> Unit, onMessageKeyChange: (String) -> Unit,
     onCopyMessageKey: () -> Unit, onCopyIdentityFingerprint: () -> Unit,
-    onMessageChange: (String) -> Unit, onBroadcast: () -> Unit, themeMode: String, onThemeModeChange: (String) -> Unit, onSelectCallPeer: (android.net.wifi.p2p.WifiP2pDevice) -> Unit, onCall: () -> Unit,
+    onMessageChange: (String) -> Unit, onBroadcast: () -> Unit, localSharedFiles: List<File>, onRefreshLocalFiles: () -> Unit, onOpenLocalFile: (File) -> Unit, onDeleteLocalFile: (File) -> Unit, themeMode: String, onThemeModeChange: (String) -> Unit, onSelectCallPeer: (android.net.wifi.p2p.WifiP2pDevice) -> Unit, onCall: () -> Unit,
     onAcceptCall: (com.wavelink.voice.IncomingCall) -> Unit,
     onDeclineCall: (com.wavelink.voice.IncomingCall) -> Unit
 ) {
@@ -559,6 +560,23 @@ fun PulsemeshNavigation(
                                 Button(onForgetSelected, enabled = selectedFingerprint.isNotBlank()) { Text("Forget selected device") }
                             }
                             "sharing" -> {
+                                Text("MY FILES", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text("Files are encrypted at rest in the Pulsemesh private share folder. Open decrypts a temporary copy for the selected Android app.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                OutlinedButton(onRefreshLocalFiles, Modifier.fillMaxWidth()) { Text("Refresh local files") }
+                                if (localSharedFiles.isEmpty()) Text("No files stored in Pulsemesh yet.")
+                                localSharedFiles.forEach { file ->
+                                    Card(Modifier.fillMaxWidth()) {
+                                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text(file.name, fontWeight = FontWeight.SemiBold)
+                                                Text(android.text.format.Formatter.formatShortFileSize(context, file.length()), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                            TextButton(onClick = { onOpenLocalFile(file) }) { Text("Open") }
+                                            TextButton(onClick = { onDeleteLocalFile(file) }) { Text("Delete") }
+                                        }
+                                    }
+                                }
+                                Divider()
                                 Text(transferStatus)
                                 Text("Choose a trusted recipient", style = MaterialTheme.typography.titleMedium)
                                 if (trustedPeers.isEmpty()) {
