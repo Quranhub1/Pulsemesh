@@ -122,7 +122,8 @@ object CallSession {
                                     if (current.active) current.copy(callQuality = formatCallQuality(metrics))
                                     else current
                                 }
-                            }
+                            },
+                            localUdpPort = MeshProtocol.DEFAULT_VOICE_UDP_PORT
                         )
                         audioSession.bind(engine)
                     } catch (error: Exception) {
@@ -365,40 +366,43 @@ object CallSession {
         val app = context.applicationContext
         appContext = app
         _state.update { it.copy(incoming = incoming, active = true, status = "Preparing secure call…") }
-        try {
-            // Create the signaling manager before requesting foreground microphone service.
-            // A missing manager must produce a visible diagnostic, not a generic peer error.
-            val callManager = ensure(app) ?: throw IllegalStateException(
-                _state.value.status.takeIf { it.startsWith("Call failed:") }
-                    ?: "Voice signaling could not initialize"
-            )
-            ensureForeground(app)
-            val accepted = callManager.acceptIncoming(incoming, MeshProtocol.DEFAULT_VOICE_UDP_PORT)
-            if (!accepted) {
-                _state.update { current ->
-                    // createVoiceCall may already have reported a concrete audio/network error.
-                    // Do not overwrite that diagnostic with the old generic acceptance message.
-                    if (current.status.startsWith("Call failed:") ||
-                        current.status.startsWith("Could not start") ||
-                        current.status.startsWith("Voice call")) {
-                        current.copy(active = false, incoming = null)
-                    } else {
-                        current.copy(
-                            status = "Call acceptance failed: signaling channel or peer is no longer available",
-                            active = false,
-                            incoming = null
-                        )
+        Thread({
+            try {
+                // Manager startup, foreground-service setup, signaling and audio initialization
+                // must not run on the Activity's main thread.
+                val callManager = ensure(app) ?: throw IllegalStateException(
+                    _state.value.status.takeIf { it.startsWith("Call failed:") }
+                        ?: "Voice signaling could not initialize"
+                )
+                ensureForeground(app)
+                val accepted = callManager.acceptIncoming(incoming, MeshProtocol.DEFAULT_VOICE_UDP_PORT)
+                if (!accepted) {
+                    _state.update { current ->
+                        if (current.status.startsWith("Call failed:") ||
+                            current.status.startsWith("Could not start") ||
+                            current.status.startsWith("Voice call")) {
+                            current.copy(active = false, incoming = null)
+                        } else {
+                            current.copy(
+                                status = "Call acceptance failed: signaling channel or peer is no longer available",
+                                active = false,
+                                incoming = null
+                            )
+                        }
                     }
                 }
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(
+                        status = "Could not accept call: " + (error.message ?: error.javaClass.simpleName),
+                        active = false,
+                        incoming = null
+                    )
+                }
             }
-        } catch (error: Exception) {
-            _state.update {
-                it.copy(
-                    status = "Could not accept call: " + (error.message ?: error.javaClass.simpleName),
-                    active = false,
-                    incoming = null
-                )
-            }
+        }, "pulsemesh-ui-accept").apply {
+            isDaemon = true
+            start()
         }
     }
 
@@ -427,9 +431,14 @@ object CallSession {
     @Synchronized
     fun decline(incoming: IncomingCall, reason: String = "declined") {
         incomingRingtone?.stop()
-        val current = ensure(appContext ?: return) ?: return
-        _state.update { it.copy(incoming = null, active = false) }
-        current.declineIncoming(incoming, reason)
+        _state.update { it.copy(incoming = null, active = false, status = "Declining call…") }
+        Thread({
+            val current = ensure(appContext ?: return@Thread) ?: return@Thread
+            current.declineIncoming(incoming, reason)
+        }, "pulsemesh-ui-decline").apply {
+            isDaemon = true
+            start()
+        }
     }
 
     fun onForegroundStartFailed(error: Exception) {
