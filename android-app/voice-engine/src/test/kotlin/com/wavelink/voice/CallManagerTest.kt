@@ -54,9 +54,10 @@ class CallManagerTest {
             identityPrivateKey = calleeIdentity.private,
             identityPublicKey = calleeIdentity.public,
             trustedFingerprintForClient = { callerFingerprint },
-            createVoiceCall = { peerHost, peerShortId, _, _, codecId, sampleRateHz, _ ->
+            createVoiceCall = { peerHost, peerShortId, _, remoteUdpPort, codecId, sampleRateHz, _ ->
                 assertEquals("127.0.0.1", peerHost)
                 assertEquals(100, peerShortId)
+                assertEquals("Incoming media must target the caller's advertised UDP port", 55_571, remoteUdpPort)
                 assertEquals(1, codecId)
                 assertEquals(16_000, sampleRateHz)
                 FakeVoiceHandle(calleeStarted, calleeStopped)
@@ -81,8 +82,9 @@ class CallManagerTest {
             identityPrivateKey = callerIdentity.private,
             identityPublicKey = callerIdentity.public,
             trustedFingerprintForClient = { calleeFingerprint },
-            createVoiceCall = { _, peerShortId, _, _, codecId, sampleRateHz, _ ->
+            createVoiceCall = { _, peerShortId, _, remoteUdpPort, codecId, sampleRateHz, _ ->
                 assertEquals(200, peerShortId)
+                assertEquals("Outgoing media must target the callee's advertised UDP port", 48_111, remoteUdpPort)
                 assertEquals(1, codecId)
                 assertEquals(16_000, sampleRateHz)
                 FakeVoiceHandle(callerStarted, callerStopped)
@@ -113,7 +115,7 @@ class CallManagerTest {
                     peerSignalPort = calleeSignalPort,
                     expectedFingerprint = calleeFingerprint,
                     callerIp = "",
-                    udpPort = 48111,
+                    udpPort = 55_571,
                     codecId = 1,
                     sampleRateHz = 16_000,
                     timeoutMs = 10_000L
